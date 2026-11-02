@@ -24,7 +24,7 @@ local M = {}
 ---@field COURSE_PROMPT? string
 local Includes = {}
 Includes.__index = Includes
-Includes.COURSE_PROMPT = "demo4"
+Includes.COURSE_PROMPT = "demo5"
 -- Includes.COURSE_PROMPT = nil
 M.Includes = Includes
 
