@@ -45,12 +45,15 @@ local function accumulate_delta(delta, accumulated_completion)
     end
 
     for _, call_delta in ipairs(calls) do
-        if type(call_delta) == "table" then
-            local call_index = call_delta.index
-            if call_index == nil or call_index == vim.NIL then
-                -- fall back to next available slot
-                call_index = #accumulated_completion.tool_calls
-            end
+        if type(call_delta) ~= "table" then
+            goto continue
+        end
+
+        local call_index = call_delta.index
+        if call_index == nil or call_index == vim.NIL then
+            -- fall back to next available slot
+            call_index = #accumulated_completion.tool_calls
+        end
 
         local parsed_call = accumulated_completion.tool_calls[call_index + 1]
         if parsed_call == nil then
@@ -78,7 +81,7 @@ local function accumulate_delta(delta, accumulated_completion)
                     .. func.arguments
             end
         end
-        end
+        ::continue::
     end
 end
 
@@ -98,25 +101,29 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
     -- * chat completions (/v1/chat/completions)
     if type(sse.choices) == "table" then
         for _, choice in ipairs(sse.choices) do
-            if type(choice) == "table" then
-                self.content = self.content or ""
-
-                local choice_index = choice.index
-                if choice_index ~= nil and choice_index ~= vim.NIL and choice_index ~= 0 then
-                    -- we assume one max choice (index == 0); anything else is a busted scenario
-                    local message = "AccumulatedCompletion.add_sse bust: choice index " .. tostring(choice_index) .. " not supported (expected 0). This should not happen; please report."
-                    log:error(message, vim.inspect(sse))
-                    error(message)
-                end
-
-                self.index = 0
-
-                if choice.finish_reason ~= nil and choice.finish_reason ~= vim.NIL then
-                    self.finish_reason = choice.finish_reason
-                end
-
-                accumulate_delta(choice.delta, self)
+            if type(choice) ~= "table" then
+                goto continue
             end
+
+            self.content = self.content or ""
+
+            local choice_index = choice.index
+            if choice_index ~= nil and choice_index ~= vim.NIL and choice_index ~= 0 then
+                -- we assume one max choice (index == 0); anything else is a busted scenario
+                local message = "AccumulatedCompletion.add_sse bust: choice index " .. tostring(choice_index) .. " not supported (expected 0). This should not happen; please report."
+                log:error(message, vim.inspect(sse))
+                error(message)
+            end
+
+            self.index = 0
+
+            if choice.finish_reason ~= nil and choice.finish_reason ~= vim.NIL then
+                self.finish_reason = choice.finish_reason
+            end
+
+            accumulate_delta(choice.delta, self)
+
+            ::continue::
         end
     end
 
@@ -128,6 +135,17 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
         tool_calls = self.tool_calls,
         metadata = self.metadata,
     })
+end
+
+---@return boolean
+function AccumulatedCompletion:is_still_streaming()
+    -- done means all timing records have been accumulated; finish_reason arrives first
+    return self.metadata == nil or self.metadata.done == nil
+end
+
+---@return boolean
+function AccumulatedCompletion:is_done_streaming()
+    return not self:is_still_streaming()
 end
 
 return AccumulatedCompletion
