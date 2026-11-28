@@ -732,7 +732,10 @@ function AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
     -- FYI below we have a choice b/c above we leave if we don't
     local choice = sse_wrapped:first_choice()
     -- TODO loop over choices instead of just first?
+    AgentsFrontend.accum_choice(choice, request)
+end
 
+function AgentsFrontend.accum_choice(choice, request)
     -- * lookup or create message
     -- FYI this is not well vetted for multi message responses, in fact is this using choice.index for message.index?!
     --   that said, one message per request is it... unless I am doing something funky with the raw prompt to trigger mulitple messages?
