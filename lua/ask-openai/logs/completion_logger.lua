@@ -137,10 +137,8 @@ function M.log_sse_to_request(sse_wrapped, request, frontend)
             return
         end
 
-        local messages_snapshot = tables.shallow_copy(request.body.messages or {})
-        table.insert(messages_snapshot, accumulated_completion)
         vim.schedule(function()
-            M.save_chat_trace(request, frontend, messages_snapshot)
+            M.save_chat_trace(request, frontend, accumulated_completion)
         end)
     end
 
@@ -174,8 +172,8 @@ end
 ---@param request CurlRequest|CurlRequestForTrace
 ---@param frontend StreamingFrontend
 ---@param messages_snapshot? table[]
-function M.save_chat_trace(request, frontend, messages_snapshot)
-    local vars = { request = request, frontend = frontend, messages_snapshot = messages_snapshot }
+function M.save_chat_trace(request, frontend, accumulated_completion)
+    local vars = { request = request, frontend = frontend, accumulated_completion = accumulated_completion }
     log:info("save_chat_trace log_chat_completion_sse", vars)
 
     -- TODO jsonl records:
@@ -184,11 +182,12 @@ function M.save_chat_trace(request, frontend, messages_snapshot)
     -- TODO add record w/ type=tools at start of trace? and if ever changed
 
     local path = path_for(request, frontend)
-    local messages = messages_snapshot or (request.body and request.body.messages) or {}
+    local messages_snapshot = tables.shallow_copy(request.body.messages or {})
+    table.insert(messages_snapshot, accumulated_completion)
 
     local file = io.open(path, "w")
     if file then
-        for _, message in ipairs(messages) do
+        for _, message in ipairs(messages_snapshot) do
             -- clone so we can strip metadata from the message itself without
             -- mutating the accumulated_message object still held in-memory
             local message_clone = vim.deepcopy(message)
