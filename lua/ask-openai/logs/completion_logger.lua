@@ -171,38 +171,54 @@ end
 
 ---@param request CurlRequest|CurlRequestForTrace
 ---@param frontend StreamingFrontend
----@param messages_snapshot? table[]
-function M.save_chat_trace(request, frontend, accumulated_completion)
+---@param accumulated_completion AccumulatedCompletion
+---@return table[] records
+local function build_chat_trace_records(request, frontend, accumulated_completion)
     -- TODO jsonl records:
     -- TODO add turn start/end records
     -- TODO add record w/ type=request_body per turn (see what I did in save_raw_prompt for ideas
     -- TODO add record w/ type=tools at start of trace? and if ever changed
 
-    local path = path_for(request, frontend)
     local messages_snapshot = tables.shallow_copy(request.body.messages or {})
     table.insert(messages_snapshot, accumulated_completion)
 
-    local vars = { request = request, frontend = frontend, accumulated_completion = accumulated_completion }
-    log:info("save_chat_trace log_chat_completion_sse", vars)
+    local records = {}
+    for _, message in ipairs(messages_snapshot) do
+        -- clone so we can strip metadata from the message itself without
+        -- mutating the accumulated_message object still held in-memory
+        local message_clone = vim.deepcopy(message)
+        local message_metadata = message_clone.metadata
+        message_clone.metadata = nil
 
+        table.insert(records, {
+            type = "message",
+            message = message_clone,
+            metadata = { response = message_metadata },
+        })
+    end
+    return records
+end
+
+---@param path string
+---@param records table[]
+local function save_records(path, records)
     local file = io.open(path, "w")
     if file then
-        for _, message in ipairs(messages_snapshot) do
-            -- clone so we can strip metadata from the message itself without
-            -- mutating the accumulated_message object still held in-memory
-            local message_clone = vim.deepcopy(message)
-            local message_metadata = message_clone.metadata
-            message_clone.metadata = nil
-
-            local record = {
-                type = "message",
-                message = message_clone,
-                metadata = { response = message_metadata },
-            }
+        for _, record in ipairs(records) do
             file:write(encode_record(record) .. "\n")
         end
         file:close()
     end
+end
+
+---@param request CurlRequest|CurlRequestForTrace
+---@param frontend StreamingFrontend
+---@param accumulated_completion AccumulatedCompletion
+function M.save_chat_trace(request, frontend, accumulated_completion)
+    local records = build_chat_trace_records(request, frontend, accumulated_completion)
+    local vars = { request = request, frontend = frontend, records = records }
+    log:info("save_chat_trace log_chat_completion_sse", vars)
+    save_records(path_for(request, frontend), records)
 end
 
 --- Save a raw /v1/completions trace (no chat messages).
@@ -210,8 +226,6 @@ end
 ---@param frontend StreamingFrontend
 ---@param accumulated_completion AccumulatedCompletion
 function M.save_raw_prompt(request, frontend, accumulated_completion)
-    local path = path_for(request, frontend)
-
     -- rest of body as metadata
     local request_metadata = vim.deepcopy(request.body)
     request_metadata.prompt = nil -- drop prompt so we don't log twice
@@ -233,14 +247,7 @@ function M.save_raw_prompt(request, frontend, accumulated_completion)
 
     local vars = { request = request, frontend = frontend, records = records }
     log:info("save_raw_prompt log_raw_completion_sse", vars)
-
-    local file = io.open(path, "w")
-    if file then
-        for _, record in ipairs(records) do
-            file:write(encode_record(record) .. "\n")
-        end
-        file:close()
-    end
+    save_records(path_for(request, frontend), records)
 end
 
 return M
