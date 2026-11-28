@@ -201,6 +201,9 @@ local function save_records(request, frontend, records)
     vim.fn.mkdir(save_dir, "p")
     local path = save_dir .. "/" .. trace_id .. "-trace.jsonl"
 
+    local vars = { request = request, frontend = frontend, records = records, path = path }
+    log:info("save_records", vars)
+
     local file = io.open(path, "w")
     if file then
         for _, record in ipairs(records) do
@@ -215,8 +218,6 @@ end
 ---@param accumulated_completion AccumulatedCompletion
 function M.save_chat_trace(request, frontend, accumulated_completion)
     local records = build_chat_trace_records(request, frontend, accumulated_completion)
-    local vars = { request = request, frontend = frontend, records = records }
-    log:info("save_chat_trace log_chat_completion_sse", vars)
     save_records(request, frontend, records)
 end
 
@@ -244,8 +245,6 @@ function M.save_raw_trace(request, frontend, accumulated_completion)
         },
     }
 
-    local vars = { request = request, frontend = frontend, records = records }
-    log:info("save_raw_prompt log_raw_completion_sse", vars)
     save_records(request, frontend, records)
 end
 
