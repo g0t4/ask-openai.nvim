@@ -770,6 +770,9 @@ function AgentsFrontend.accum_choice(choice, request)
         --    and never split across SSEs
         --    but, pretending it can be split doesn't hurt
         rx_accum_message.role = (rx_accum_message.role or "") .. choice.delta.role
+        if rx_accum_message.role ~= "assistant" then
+            log:error(ansi.yellow("role is NOT assistant, this is not expected so log it so I know"), rx_accum_message)
+        end
     end
 
     -- * accumulate content
