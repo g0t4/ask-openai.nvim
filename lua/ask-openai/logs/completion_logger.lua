@@ -70,7 +70,7 @@ function M.log_sse_to_request(sse_wrapped, request, frontend)
         end
 
         vim.schedule(function()
-            M.save_raw_prompt(request, frontend, accumulated_completion)
+            M.save_raw_trace(request, frontend, accumulated_completion)
         end)
     end
 
@@ -224,7 +224,7 @@ end
 ---@param request CurlRequest|CurlRequestForTrace
 ---@param frontend StreamingFrontend
 ---@param accumulated_completion AccumulatedCompletion
-function M.save_raw_prompt(request, frontend, accumulated_completion)
+function M.save_raw_trace(request, frontend, accumulated_completion)
     -- rest of body as metadata
     local request_metadata = vim.deepcopy(request.body)
     request_metadata.prompt = nil -- drop prompt so we don't log twice
