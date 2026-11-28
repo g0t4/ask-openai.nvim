@@ -212,12 +212,12 @@ end
 function M.save_raw_prompt(request, frontend, accumulated_completion)
     local path = path_for(request, frontend)
 
+    -- FYI these are synthetic messages based on raw input/output
     local raw_prompt_record = {
         type = "raw_prompt",
         content = request.body and request.body.prompt,
         metadata = {},
     }
-
     local raw_completion_record = {
         type = "raw_completion",
         content = accumulated_completion.content,
