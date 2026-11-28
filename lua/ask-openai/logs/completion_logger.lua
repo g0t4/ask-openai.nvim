@@ -133,7 +133,6 @@ end
 ---@param frontend StreamingFrontend
 function M.log_sse_to_request(sse_wrapped, request, frontend)
     local sse_parsed = sse_wrapped.sse_parsed
-    -- TODO! 2026-11-27 didn't last_sse cause some havoc for AgentsFrontend logging the last agent message? is that fixed now that I took out last_sse?
 
     local function log_raw_completion_sse()
         -- * /v1/completions endpoint
