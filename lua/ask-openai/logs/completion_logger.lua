@@ -179,7 +179,7 @@ end
 function M.save_chat_trace(request, frontend, messages_snapshot)
     -- TODO jsonl records:
     -- TODO add turn start/end records
-    -- TODO add record w/ type=request_body per turn
+    -- TODO add record w/ type=request_body per turn (see what I did in save_raw_prompt for ideas
     -- TODO add record w/ type=tools at start of trace? and if ever changed
 
     local path = path_for(request, frontend)
@@ -218,6 +218,7 @@ function M.save_raw_prompt(request, frontend, accumulated_completion)
 
     local records = {
         -- FYI these are synthetic messages based on raw input/output
+        -- TODO once I am happy with the new format for raw too, update the chat viewers
         {
             type = "raw_prompt",
             content = request.body and request.body.prompt,
