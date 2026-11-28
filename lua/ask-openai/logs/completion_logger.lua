@@ -212,25 +212,28 @@ end
 function M.save_raw_prompt(request, frontend, accumulated_completion)
     local path = path_for(request, frontend)
 
-    -- FYI these are synthetic messages based on raw input/output
-    local raw_prompt_record = {
-        type = "raw_prompt",
-        content = request.body and request.body.prompt,
-        metadata = {},
-    }
-    local raw_completion_record = {
-        type = "raw_completion",
-        content = accumulated_completion.content,
-        metadata = { response = accumulated_completion.metadata },
+    local records = {
+        -- FYI these are synthetic messages based on raw input/output
+        {
+            type = "raw_prompt",
+            content = request.body and request.body.prompt,
+            metadata = {},
+        },
+        {
+            type = "raw_completion",
+            content = accumulated_completion.content,
+            metadata = { response = accumulated_completion.metadata },
+        },
     }
 
-    local vars = { request = request, frontend = frontend, raw_prompt_record = raw_prompt_record, record = raw_completion_record }
+    local vars = { request = request, frontend = frontend, records = records }
     log:info("save_raw_prompt log_raw_completion_sse", vars)
 
     local file = io.open(path, "w")
     if file then
-        file:write(encode_record(raw_prompt_record) .. "\n")
-        file:write(encode_record(raw_completion_record) .. "\n")
+        for _, record in ipairs(records) do
+            file:write(encode_record(record) .. "\n")
+        end
         file:close()
     end
 end
