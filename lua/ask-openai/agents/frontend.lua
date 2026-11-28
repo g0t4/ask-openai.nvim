@@ -848,8 +848,8 @@ function AgentsFrontend.on_parsed_data_sse(sse_wrapped)
         return
     end
 
+    AgentsFrontend.append_sse_to_accumulated_completion(sse_wrapped, request)
     if sse_wrapped:has_choice() then
-        AgentsFrontend.append_sse_to_accumulated_completion(sse_wrapped, request)
         return
     end
     live_trace_stream.changed(trace, sse_wrapped:model())
