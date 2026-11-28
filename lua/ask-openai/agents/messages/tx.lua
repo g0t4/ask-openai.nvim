@@ -133,26 +133,7 @@ function TxChatMessage:from_assistant_rx_message(rx_message)
     local role = rx_message.role or "assistant"
     local tx_message = TxChatMessage:new(role, rx_message.content) --[[@as Ask_OpenAIChatCompletion_Assistant_TxChatMessage]]
 
-    -- TODO add turn start/end records too (don't wait for turn to complete before appending)
-    -- TODO find spot where tool call results arrive and append those too (don't wait for all to complete)
-    -- TODO switch to logging something like this for new jsonl format:
-    local jsonl_record = {
-        type = "message",
-        message = tx_message,
-        metadata = { response = {} }
-    }
-
-    -- Preserve raw statistics alongside assistant history for trace viewers.
-    -- TODO! 2026-11-27 get a real `AccumulatedCompletion.done` boolean that is agnostic of backend
-    if rx_message.last_sse then
-        -- TODO move to record object's metadata - record object completion logging refactor
-        -- FYI I could reuse sse_wrapped from agents/frontend (only spot that sets it has a note and has sse_wrapped in scope but I don't plan to keep that so as long as it doesn't hurt to reconstruct sse_wrapped here, lets just do that):
-        local SSEWrapped = require("ask-openai.backends.sse_wrapped")
-        local sse_wrapped = SSEWrapped.new(rx_message.last_sse)
-        local response_metadata = require("ask-openai.backends.response_metadata")
-        response_metadata.accumulate_metadata(sse_wrapped, tx_message)
-        response_metadata.accumulate_metadata(sse_wrapped, jsonl_record.metadata.response)
-    end
+    -- TODO copy metadata that was accumulated (accumulate_metadata) ... cannot do that here though it's too late by this point (after SSEs)
 
     -- TODO! 2026-11-27 either remove this or add it to the projection logic above, it has no business here:
     -- FYI qwen3-8b's template exploded after tool call w/ reasoning_content included: (smth about lstrip).. if I comment out next line, then it works fine (tool calls and all):
