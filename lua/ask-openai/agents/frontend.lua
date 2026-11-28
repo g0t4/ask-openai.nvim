@@ -687,6 +687,9 @@ local function update_ui_chat_viewer(trace)
         if last_message and last_message.metadata.done then
             local metadata = last_message.metadata
             local footers = {}
+            if metadata.backend then
+                table.insert(footers, metadata.backend)
+            end
             if metadata.model then
                 table.insert(footers, metadata.model)
             end
