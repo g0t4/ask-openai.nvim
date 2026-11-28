@@ -731,10 +731,9 @@ function AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
         return
     end
 
-    -- FYI below we have a choice b/c above we leave if we don't
-    local choice = sse_wrapped:first_choice()
-    -- TODO loop over choices instead of just first?
-    AgentsFrontend.accum_choice(choice, request)
+    for _, choice in ipairs(sse_wrapped:all_choices()) do
+        AgentsFrontend.accum_choice(choice, request)
+    end
 end
 
 function AgentsFrontend.accum_choice(choice, request)
