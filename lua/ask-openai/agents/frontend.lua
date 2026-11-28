@@ -711,8 +711,7 @@ function AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
     -- rebuilds message as if sent `stream: false`
     -- for message history / follow up
 
-    -- * choice independent accumulations
-
+    -- * choice independent accumulations:
     -- * timings are often not tied to the completion object (might be correlated but lets not talk about that yet)
     --   PRN if I need it, extract and use index from sglang's timings.choices which correlate to choices using timings.choices[].index
     --   FOR now apply timing to every choice (b/c only ever one)
@@ -727,6 +726,7 @@ function AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
         response_metadata.accumulate_metadata(sse_wrapped, m)
     end
 
+    -- * choice specific accumulations:
     for _, choice in ipairs(sse_wrapped:all_choices()) do
         AgentsFrontend.accum_choice(choice, request)
     end
