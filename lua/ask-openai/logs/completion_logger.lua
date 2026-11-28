@@ -212,12 +212,16 @@ end
 function M.save_raw_prompt(request, frontend, accumulated_completion)
     local path = path_for(request, frontend)
 
+    -- rest of body as metadata
+    local request_metadata = vim.deepcopy(request.body)
+    request_metadata.prompt = nil -- drop prompt so we don't log twice
+
     local records = {
         -- FYI these are synthetic messages based on raw input/output
         {
             type = "raw_prompt",
             content = request.body and request.body.prompt,
-            metadata = {},
+            metadata = { request = request_metadata },
         },
         {
             type = "raw_completion",
