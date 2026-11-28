@@ -13,6 +13,7 @@ function M.show_prediction_stats(sse, perf)
         return
     end
 
+    -- TODO! 2026-11-28 pass new accumulate_metadata/AccumulatedCompletion here too instead of last sse and stats
     lualine.set_fim_last_sse(stats, sse)
     if not config.are_notify_stats_enabled() then
         -- log:luaify_trace("stats", sse.timings)

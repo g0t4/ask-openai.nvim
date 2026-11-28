@@ -17,6 +17,7 @@ M.last_fim_stats = nil
 function M.set_fim_last_sse(stats, sse)
     M.last_fim_stats = stats
     M.last_fim_sse = sse
+    -- TODO! 2026-11-28 use new accumulate_metadata/AccumulatedCompletion here too instead of last sse and stats
 end
 
 local LEVEL_ICONS = {

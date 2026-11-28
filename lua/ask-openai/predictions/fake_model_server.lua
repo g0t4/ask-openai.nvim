@@ -298,6 +298,7 @@ local function deliver_next_chunk()
     --   log the SSE (trace saving) and fan out timings to the frontend
     completion_logger.log_sse_to_request(sse_wrapped, active_request, active_frontend)
     if chunk.timings and active_frontend.on_sse_llama_server_timings then
+        -- TODO! 2026-11-28 pass new accumulate_metadata/AccumulatedCompletion here too instead of last sse and stats
         active_frontend.on_sse_llama_server_timings(sse_wrapped)
     end
 

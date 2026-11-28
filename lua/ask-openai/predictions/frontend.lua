@@ -206,6 +206,7 @@ function PredictionsFrontend.ask_for_prediction(params)
         ---@type OnParsedSSE
         local function on_sse_llama_server_timings(sse_wrapped)
             this_prediction.performance:overall_done()
+            -- TODO! 2026-11-28 pass new accumulate_metadata/AccumulatedCompletion here too instead of last sse and stats
             stats.show_prediction_stats(sse_wrapped.sse_parsed, this_prediction.performance)
         end
 
