@@ -88,12 +88,12 @@ data: [DONE]
             -- data: [DONE]
             local choices = [[
                     {"index":0,"delta":{"role":"assistant","content":"My"},"finish_reason":null}
-                    {"index":0,"delta":{"role":"assistant","content":" name"},"finish_reason":null}
-                    {"index":0,"delta":{"role":"assistant","content":" is"},"finish_reason":null}
-                    {"index":0,"delta":{"role":"assistant","content":" Neo"},"finish_reason":null}
-                    {"index":0,"delta":{"role":"assistant","content":" Vim"},"finish_reason":null}
-                    {"index":0,"delta":{"role":"assistant","content":"."},"finish_reason":null}
-                    {"index":0,"delta":{"role":"assistant","content":""},"finish_reason":"stop"}
+                    {"index":0,"delta":{"content":" name"},"finish_reason":null}
+                    {"index":0,"delta":{"content":" is"},"finish_reason":null}
+                    {"index":0,"delta":{"content":" Neo"},"finish_reason":null}
+                    {"index":0,"delta":{"content":" Vim"},"finish_reason":null}
+                    {"index":0,"delta":{"content":"."},"finish_reason":null}
+                    {"index":0,"delta":{"content":""},"finish_reason":"stop"}
             ]]
 
             local request = call_on_delta(choices)
@@ -119,8 +119,8 @@ data: [DONE]
             -- data: [DONE]
             local choices = [[
                     {"index":0,"delta":{"role":"assistant","content":"","tool_calls":[{"id":"call_809l7n8f","index":0,"type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls -la\"}"}}]},"finish_reason":null}
-                    {"index":0,"delta":{"role":"assistant","content":"","tool_calls":[{"id":"call_oqp1e2a1","index":1,"type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls -la\",\"cwd\":\"/path/to/directory\"}"}}]},"finish_reason":null}
-                    {"index":0,"delta":{"role":"assistant","content":""},"finish_reason":"tool_calls"}
+                    {"index":0,"delta":{"content":"","tool_calls":[{"id":"call_oqp1e2a1","index":1,"type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls -la\",\"cwd\":\"/path/to/directory\"}"}}]},"finish_reason":null}
+                    {"index":0,"delta":{"content":""},"finish_reason":"tool_calls"}
             ]]
 
             local request, frontend = call_on_delta(choices)
