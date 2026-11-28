@@ -51,16 +51,16 @@ describe("usage-triggered trace logging", function()
     local logger, original_save
     before_each(function()
         logger = require("ask-openai.logs.completion_logger")
-        original_save = logger.save_chat_trace
+        original_save = logger.save_records
     end)
     after_each(function()
-        logger.save_chat_trace = original_save
+        logger.save_records = original_save
     end)
 
     it("saves accumulated content and verbatim usage/metrics without timings", function()
         local saved
-        logger.save_chat_trace = function(_, _, messages)
-            saved = { messages = messages }
+        logger.save_records = function(_, _, records)
+            saved = { records = records }
         end
         local request = { body = { messages = {} } }
         local function emit(sse)
@@ -76,10 +76,11 @@ describe("usage-triggered trace logging", function()
         local final = { choices = {}, usage = { total_tokens = 8 }, metrics = { tokens_per_second = 11.7 } }
         emit(final)
         assert.is_true(vim.wait(1000, function() return saved ~= nil end, 10))
-        assert.equals("OK", saved.messages[1].content)
-        assert.equals("first second", saved.messages[1].reasoning_content)
-        assert.equals("stop", saved.messages[1].finish_reason)
-        assert.equals(final.usage, saved.messages[1].metadata.usage)
-        assert.equals(final.metrics, saved.messages[1].metadata.metrics)
+        local assistant_record = saved.records[1]
+        assert.equals("OK", assistant_record.message.content)
+        assert.equals("first second", assistant_record.message.reasoning_content)
+        assert.equals("stop", assistant_record.message.finish_reason)
+        assert.same(final.usage, assistant_record.metadata.response.usage)
+        assert.same(final.metrics, assistant_record.metadata.response.metrics)
     end)
 end)
