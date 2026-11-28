@@ -28,11 +28,11 @@ local function add_draft(parts, proposed, accepted, acceptance_rate)
     parts[#parts + 1] = text
 end
 
-function M.format(response)
-    response = object(response)
+function M.format(metadata)
+    metadata = object(metadata)
     local counts, timing_parts, output_details = {}, {}, {}
-    if type(response.timings) == "table" then
-        local timings = response.timings
+    if type(metadata.timings) == "table" then
+        local timings = metadata.timings
         add_number(counts, "cached: ", timings.cache_n)
         for _, spec in ipairs({ { "in: ", "prompt_n", "prompt_per_second" },
             { "out: ", "predicted_n", "predicted_per_second" } }) do
@@ -45,7 +45,7 @@ function M.format(response)
         end
         add_draft(output_details, timings.draft_n, timings.draft_n_accepted)
     else
-        local usage, metrics = object(response.usage), object(response.metrics)
+        local usage, metrics = object(metadata.usage), object(metadata.metrics)
         local prompt_details = object(usage.prompt_tokens_details)
         add_number(counts, "cached: ", prompt_details.cached_tokens)
         if type(usage.prompt_tokens) == "number" and type(prompt_details.cached_tokens) == "number"
@@ -59,7 +59,7 @@ function M.format(response)
         if type(reasoning_tokens) == "number" and reasoning_tokens > 0 then
             add_number(output_details, "reasoning: ", reasoning_tokens)
         end
-        local proposed, accepted, rate, mean = response_speculative.get(response)
+        local proposed, accepted, rate, mean = response_speculative.get(metadata)
         add_draft(output_details, proposed, accepted, rate)
         add_number(output_details, "  mean acceptance length: ", mean, "%.2f")
         add_number(timing_parts, "TTFT: ", metrics.time_to_first_token_ms, "%.1f ms")
@@ -76,21 +76,21 @@ function M.format(response)
     return lines
 end
 
-function M.total_tokens(response)
-    response = object(response)
-    if type(response.timings) == "table" then
-        local timings = response.timings
+function M.total_tokens(metadata)
+    metadata = object(metadata)
+    if type(metadata.timings) == "table" then
+        local timings = metadata.timings
         return (timings.cache_n or 0) + (timings.prompt_n or 0) + (timings.predicted_n or 0)
     end
-    local usage = object(response.usage)
+    local usage = object(metadata.usage)
     if type(usage.total_tokens) == "number" then return usage.total_tokens end
     if type(usage.prompt_tokens) == "number" and type(usage.completion_tokens) == "number" then
         return usage.prompt_tokens + usage.completion_tokens
     end
 end
 
-function M.render(lines, response)
-    for _, text in ipairs(M.format(response)) do
+function M.render(lines, metadata)
+    for _, text in ipairs(M.format(metadata)) do
         lines:append_styled_text(text, HLGroups.CHAT_REASONING)
     end
 end

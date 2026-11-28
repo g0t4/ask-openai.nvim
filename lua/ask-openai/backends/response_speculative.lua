@@ -6,15 +6,15 @@ local function ensure_table(value)
     return type(value) == "table" and value or {}
 end
 
-function M.get(response)
-    local speculative = ensure_table(ensure_table(response.metrics).speculative_decoding)
+function M.get(metadata)
+    local speculative = ensure_table(ensure_table(metadata.metrics).speculative_decoding)
     if next(speculative) then
         return speculative.num_draft_tokens,
             speculative.num_accepted_draft_tokens,
             speculative.draft_acceptance_rate,
             speculative.mean_acceptance_length
     end
-    local spec = ensure_table(ensure_table(response.sglext).spec_tokens_details)
+    local spec = ensure_table(ensure_table(metadata.sglext).spec_tokens_details)
     return spec.spec_num_proposed_drafts,
         spec.spec_num_correct_drafts,
         spec.spec_accept_rate,

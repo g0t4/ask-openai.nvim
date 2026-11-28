@@ -139,7 +139,9 @@ function FakeModelServer.finish_chunk(finish_reason, timings)
     return build_sse_chunk({
         delta = {},
         finish_reason = finish_reason or "stop",
-        timings = timings,
+        metadata = {
+            timings = timings,
+        }
     })
 end
 

@@ -1,6 +1,6 @@
 ---@class RxAccumulatedMessage
 ---@field role? string
----@field index integer -- TODO! this appears to be Rx side only (it is not in OpenAI docs for chat completions endpoint, on any message type)... I believe I just need choice.index if there are multiple response rx_messages for one request ... but I wouldn't need it on the rx_message... just the dict that looksup rx mesage by choice.index ... IOTW I think I can remove tracking index ... ALSO choice.index is always 0 b/c it is PER response!
+---@field index integer
 ---@field content? string
 ---@field _verbatim_content? string -- hack for  <tool_call>... leaks (can be removed if fixed)
 ---@field reasoning_content? string
@@ -8,8 +8,7 @@
 ---@field tool_call_id? string
 ---@field name? string
 ---@field tool_calls ToolCall[] -- empty if none
----@field last_sse? LlamaServerSSEBase -- TODO! 2026-11-28 remove all last_sse usages as it is no longer set
----@field metadata table -- TODO! type this on new AccumulatedCompletion
+---@field metadata table
 ---@field timings? LlamaServerTimings
 local RxAccumulatedMessage = {}
 

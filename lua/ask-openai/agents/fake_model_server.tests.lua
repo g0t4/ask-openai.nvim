@@ -39,8 +39,7 @@ local function create_trace(messages)
     return AgentTrace:new({ messages = messages or {} }, "http://localhost:8080")
 end
 
--- TODO! 2026-11-28 incorporate new accumulate_metadata/AccumulatedCompletion
---- Build a finish chunk with default timings so last_sse is set on the rx_message.
+-- TODO! 2026-11-28 incorporate AccumulatedCompletion
 ---@param finish_reason? string
 ---@return table
 local function finish_chunk_with_timings(finish_reason)

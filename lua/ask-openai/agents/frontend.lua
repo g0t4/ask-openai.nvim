@@ -646,9 +646,9 @@ local function update_ui_chat_viewer(trace)
             lines:append_blank_line()
         end
 
-        -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better) and remove last_sse
-        if rx_message.role == "assistant" and rx_message.last_sse then
-            response_stats.render(lines, rx_message.last_sse)
+        -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better)
+        if rx_message.role == "assistant" and rx_message.metadata.done then
+            response_stats.render(lines, rx_message.metadata)
             lines:append_blank_line_if_last_is_not_blank()
         end
 
@@ -683,16 +683,14 @@ local function update_ui_chat_viewer(trace)
 
         -- * update window title with model name and token count
         local last_message = request.accumulated_model_response_messages[#request.accumulated_model_response_messages]
-        -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better) and remove last_sse
-        if last_message and last_message.last_sse then
-            -- log:info("last_message", last_message)
-            local last_sse = last_message.last_sse
+        -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better)
+        if last_message and last_message.metadata.done then
+            local metadata = last_message.metadata
             local footers = {}
-            if last_sse.model then
-                -- TODO! 2026-11-27 use accumulated_message instead of last_sse AND show both backend+model
-                table.insert(footers, last_sse.model)
+            if metadata.model then
+                table.insert(footers, metadata.model)
             end
-            local total_token_count = response_stats.total_tokens(last_sse) -- TODO! 2026-11-27 use accumulated_message instead of last_sse
+            local total_token_count = response_stats.total_tokens(metadata)
             if total_token_count then
                 AgentsFrontend.chat_window:set_token_count(total_token_count)
             end

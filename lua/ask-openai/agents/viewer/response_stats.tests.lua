@@ -1,8 +1,8 @@
 local stats = require("ask-openai.agents.viewer.response_stats")
 
-describe("raw backend response statistics display", function()
+describe("raw backend metadata statistics display", function()
     it("shows vLLM usage and metrics with their own labels and no fabricated prefill rate", function()
-        local response = {
+        local metadata = {
             usage = { prompt_tokens = 100, completion_tokens = 20, total_tokens = 120,
                 prompt_tokens_details = { cached_tokens = 80 },
                 completion_tokens_details = { reasoning_tokens = 10 } },
@@ -11,8 +11,8 @@ describe("raw backend response statistics display", function()
                 speculative_decoding = { num_draft_tokens = 5, num_accepted_draft_tokens = 1,
                     draft_acceptance_rate = 0.2, mean_acceptance_length = 2 } },
         }
-        local original = vim.deepcopy(response)
-        local rendered = table.concat(stats.format(response), "\n")
+        local original = vim.deepcopy(metadata)
+        local rendered = table.concat(stats.format(metadata), "\n")
         for _, expected in ipairs({ "cached: 80", "in: 20", "out: 20", "reasoning: 10",
             "TTFT: 118.6 ms", "decode: 52.3 ms", "mean ITL: 52.3 ms",
             "draft: 1/5 accepted @ 20.0%", "mean acceptance length: 2.00" }) do
@@ -21,59 +21,59 @@ describe("raw backend response statistics display", function()
         assert.is_nil(rendered:find("queue:", 1, true))
         assert.is_truthy(rendered:find("\n  reasoning: 10", 1, true))
         assert.is_nil(rendered:find("prefill", 1, true))
-        assert.equals(120, stats.total_tokens(response)) -- cached is already included
-        assert.same(original, response)
+        assert.equals(120, stats.total_tokens(metadata)) -- cached is already included
+        assert.same(original, metadata)
     end)
 
     it("keeps llama-server input and output rates and cache-count semantics", function()
-        local response = { timings = { cache_n = 80, prompt_n = 20, predicted_n = 10,
+        local metadata = { timings = { cache_n = 80, prompt_n = 20, predicted_n = 10,
             prompt_per_second = 500, predicted_per_second = 100, draft_n = 0, draft_n_accepted = 0 } }
-        local text = table.concat(stats.format(response), "\n")
+        local text = table.concat(stats.format(metadata), "\n")
         assert.is_truthy(text:find("in: 20 @ 500 tok/s", 1, true))
         assert.is_truthy(text:find("out: 10 @ 100 tok/s", 1, true))
         assert.is_nil(text:find("nan", 1, true))
-        assert.equals(110, stats.total_tokens(response))
+        assert.equals(110, stats.total_tokens(metadata))
     end)
 
     it("shows usage without metrics and tolerates null and missing fields", function()
-        local response = { usage = { prompt_tokens = 100, completion_tokens = 20,
+        local metadata = { usage = { prompt_tokens = 100, completion_tokens = 20,
             prompt_tokens_details = vim.NIL, completion_tokens_details = vim.NIL }, metrics = vim.NIL }
-        assert.equals("in (includes cached): 100 | out: 20", table.concat(stats.format(response), "\n"))
-        assert.equals(120, stats.total_tokens(response))
+        assert.equals("in (includes cached): 100 | out: 20", table.concat(stats.format(metadata), "\n"))
+        assert.equals(120, stats.total_tokens(metadata))
         assert.same({}, stats.format({ usage = vim.NIL, metrics = { time_to_first_token_ms = vim.NIL } }))
         assert.is_nil(stats.total_tokens({}))
     end)
     it("nests output details and hides zero or rounded-zero queue and reasoning", function()
         for _, queue in ipairs({ 0, 0.02, 1.25 }) do
             for _, reasoning in ipairs({ 0, 7 }) do
-                local response = { usage = { completion_tokens = 20,
+                local metadata = { usage = { completion_tokens = 20,
                     completion_tokens_details = { reasoning_tokens = reasoning } },
                     metrics = { queue_time_ms = queue, generation_time_ms = 50, mean_itl_ms = 2.5,
                         speculative_decoding = { num_draft_tokens = 10, num_accepted_draft_tokens = 5,
                             mean_acceptance_length = 2 } } }
-                local original = vim.deepcopy(response)
-                local text = table.concat(stats.format(response), "\n")
+                local original = vim.deepcopy(metadata)
+                local text = table.concat(stats.format(metadata), "\n")
                 assert.equals(queue >= 0.05, text:find("queue:", 1, true) ~= nil)
                 assert.equals(reasoning > 0, text:find("reasoning:", 1, true) ~= nil)
                 if reasoning > 0 then assert.is_truthy(text:find("\n  reasoning: 7", 1, true)) end
                 assert.is_truthy(text:find("\n  draft: 5/10 accepted @ 50.0%\n    mean acceptance length: 2.00", 1, true))
                 assert.is_truthy(text:find("\n  decode: 50.0 ms\n  mean ITL: 2.5 ms", 1, true))
-                assert.same(original, response)
+                assert.same(original, metadata)
             end
         end
     end)
 
     it("shows SGLang usage and speculative fields without inventing phase timings", function()
-        local response = { usage = { prompt_tokens = 100, completion_tokens = 20, reasoning_tokens = 7,
+        local metadata = { usage = { prompt_tokens = 100, completion_tokens = 20, reasoning_tokens = 7,
             prompt_tokens_details = { cached_tokens = 80 } }, sglext = { spec_tokens_details = {
                 spec_num_correct_drafts = 12, spec_num_proposed_drafts = 18,
                 spec_accept_rate = 2/3, spec_accept_length = 8/3 } } }
-        local text = table.concat(stats.format(response), "\n")
+        local text = table.concat(stats.format(metadata), "\n")
         for _, expected in ipairs({ "in: 20", "out: 20", "reasoning: 7", "12/18 accepted @ 66.7%",
             "mean acceptance length: 2.67" }) do assert.is_truthy(text:find(expected, 1, true), text) end
         assert.is_nil(text:find("TTFT", 1, true))
         assert.is_nil(text:find("overall", 1, true))
-        assert.equals(120, stats.total_tokens(response))
+        assert.equals(120, stats.total_tokens(metadata))
     end)
 
 end)
