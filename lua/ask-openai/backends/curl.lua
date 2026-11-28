@@ -80,7 +80,7 @@ _G.CompletionsEndpoints = {
 
 ---@class LlamaServerChatCompletionSSE_Choice
 ---@field delta LlamaServerChatCompletionSSE_Delta
----@field finish_reason string|vim.NIL
+---@field finish_reason? string
 ---@field index? integer
 ---@field logprobs? LlamaServerLogProbs
 

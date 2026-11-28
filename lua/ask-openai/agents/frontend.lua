@@ -707,18 +707,31 @@ end
 ---@param sse_wrapped SSEWrapped
 ---@param request CurlRequestForTrace
 function AgentsFrontend.append_sse_to_accumulated_completion(sse_wrapped, request)
-    ---@cast sse_wrapped.sse_parsed LlamaServerChatCompletionSSE
-    local sse_parsed = sse_wrapped.sse_parsed
-    local choice = sse_wrapped:first_choice()
     -- *** this is a DENORMALIZER (AGGREGATOR) - CQRS style
     -- rebuilds message as if sent `stream: false`
     -- for message history / follow up
 
-    -- TODO! 2026-11-27 umm if there is no delta, we skip accumulating everything else?! wtf? role/finish_reason? (yes I know these aren't mission critical, still)
-    if choice == nil or choice.delta == nil then
-        log:trace("[WARN] skipping b/c choice/choice.delta is nil: '" .. vim.inspect(choice) .. "'")
+    if sse_wrapped:no_choices() then
+        -- * choice independent accumulation
+
+        -- * timings are often not tied to the completion object (might be correlated but lets not talk about that yet)
+        --   PRN if I need it, extract and use index from sglang's timings.choices which correlate to choices using timings.choices[].index
+        --   FOR now apply timing to every choice (b/c only ever one)
+        --   just stick a copy on every choice's accumulated message
+        --   FYI timings always come after choices by nature of timing choices :)
+        --   FYI if you needed to capture something before any choices data... you'd have to do that different then cuz there wouldn't yet be any accumulated messages
+        --   in that case it'd be best to store that indepoendent of choices (IOTW not on accumulated_model_response_messages objects)
+        for _, m in pairs(request.accumulated_model_response_messages) do
+            -- TODO! 2026-11-27 get a real `AccumulatedCompletion.done` boolean that is agnostic of backend
+            local response_metadata = require("ask-openai.backends.response_metadata")
+            response_metadata.accumulate_metadata(sse_wrapped, m)
+        end
         return
     end
+
+    -- FYI below we have a choice b/c above we leave if we don't
+    local choice = sse_wrapped:first_choice()
+    -- TODO loop over choices instead of just first?
 
     -- * lookup or create message
     -- FYI this is not well vetted for multi message responses, in fact is this using choice.index for message.index?!
@@ -731,16 +744,30 @@ function AgentsFrontend.append_sse_to_accumulated_completion(sse_wrapped, reques
 
     local rx_accum_message = request.accumulated_model_response_messages[index_base1]
     if rx_accum_message == nil then
-        rx_accum_message = RxAccumulatedMessage:new(choice.delta.role, "")
+        -- choice is always set on first SSEs for a given choice (aka completion)
+        --  so just defensively assert expectation and move on
+        rx_accum_message = RxAccumulatedMessage:new()
         rx_accum_message.index = choice.index
         rx_accum_message._verbatim_content = ""
         -- assumes contiguous indexes, s/b almost always 0 index only, 1 too with dual tool call IIRC (gptoss doesn't do dual tool at once)
         request.accumulated_model_response_messages[index_base1] = rx_accum_message
     end
 
-    -- TODO! 2026-11-27 get a real `AccumulatedCompletion.done` boolean that is agnostic of backend
-    local response_metadata = require("ask-openai.backends.response_metadata")
-    response_metadata.accumulate_metadata(sse_wrapped, rx_accum_message)
+    if choice.finish_reason ~= nil then
+        rx_accum_message.finish_reason = choice.finish_reason -- on last delta per index/role (aka message)
+    end
+
+    -- * accumulate delta fields
+    if choice.delta == nil then
+        return
+    end
+
+    if choice.delta.role ~= nil then
+        -- FYI role is always on echo choice's first SSE
+        --    and never split across SSEs
+        --    but, pretending it can be split doesn't hurt
+        rx_accum_message.role = (rx_accum_message.role or "") .. choice.delta.role
+    end
 
     -- * accumulate content
     if choice.delta.content ~= nil then
@@ -750,21 +777,17 @@ function AgentsFrontend.append_sse_to_accumulated_completion(sse_wrapped, reques
     end
 
     -- * accumulate reasoning_content
+    -- TODO expand SSEDeltaWrapped above too!
     local reasoning_content = SSEDeltaWrapped.new(choice.delta):reasoning()
     if reasoning_content ~= nil then
         rx_accum_message.reasoning_content = (rx_accum_message.reasoning_content or "") .. reasoning_content
-    end
-
-    -- * accumulate finish_reason
-    if choice.finish_reason ~= nil then
-        rx_accum_message.finish_reason = choice.finish_reason -- on last delta per index/role (aka message)
     end
 
     -- * strip leaked tool call tokens (bug in llama.cpp)
     -- TODO this is an old bug, s/b resolved... is it ok to remove this?
     rx_accum_message.content = rx_accum_message._verbatim_content:gsub("\n<tool_call>\n<function=[%w_]+", "")
     if rx_accum_message.content ~= rx_accum_message._verbatim_content then
-        log:error("stripping LEAKED TOOL CALL!")
+        log:error(ansi.white_on_red("stripping LEAKED TOOL CALL!"))
     end
 
     local calls = choice.delta.tool_calls
