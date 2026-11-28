@@ -721,7 +721,7 @@ function AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
     --   FYI if you needed to capture something before any choices data... you'd have to do that different then cuz there wouldn't yet be any accumulated messages
     --   in that case it'd be best to store that indepoendent of choices (IOTW not on accumulated_model_response_messages objects)
     -- TODO move this out of no_choices!
-    for _, m in pairs(request.accumulated_model_response_messages) do
+    for _, m in ipairs(request.accumulated_model_response_messages) do
         -- TODO! 2026-11-27 get a real `AccumulatedCompletion.done` boolean that is agnostic of backend
         local response_metadata = require("ask-openai.backends.response_metadata")
         response_metadata.accumulate_metadata(sse_wrapped, m)
