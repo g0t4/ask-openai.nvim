@@ -3,8 +3,7 @@ local json = require("dkjson")
 local tables = require("ask-openai.helpers.tables")
 local ansi = require("devtools.ansi")
 
-local response_metadata = require("ask-openai.backends.response_metadata")
-local SSEDeltaWrapped = require("ask-openai.backends.sse_delta_wrapped")
+local AccumulatedCompletion = require("ask-openai.backends.accumulated_completion")
 
 local M = {}
 
@@ -24,16 +23,6 @@ function M.log_request_with(request, frontend)
         trace_id = tostring(frontend.trace.start_time)
     end
     return save_dir, trace_id
-end
-
--- TODO! 2026-11-27 move to new file when we accumulate in curl backend
----@class AccumulatedCompletion
----@field metadata table
-local AccumulatedCompletion = {}
-
----@return AccumulatedCompletion
-function AccumulatedCompletion.new()
-    return setmetatable({ metadata = {} }, { __index = AccumulatedCompletion })
 end
 
 --- Encode a trace record to JSON, mapping vim.NIL to null.
@@ -132,109 +121,25 @@ end
 ---@param request CurlRequest|CurlRequestForTrace
 ---@param frontend StreamingFrontend
 function M.log_sse_to_request(sse_wrapped, request, frontend)
+    -- * all accumulation lives here, on request.curl_accum
+    local accumulated_completion = request.curl_accum or AccumulatedCompletion.new()
+    request.curl_accum = accumulated_completion
+    accumulated_completion:add_sse(sse_wrapped)
+
+    if accumulated_completion.metadata.done == nil then
+        return
+    end
+
     local sse_parsed = sse_wrapped.sse_parsed
-
-    local function log_raw_completion_sse()
-        -- * /v1/completions endpoint
-        if sse_parsed.content == nil then
-            return
-        end
-
-        -- * init accum object and store it on request
-        local accumulated_completion = request.accum or AccumulatedCompletion.new()
-        request.accum = accumulated_completion
-
-        -- FYI no idea if this would even work beyond llama-server but it would be pluggable for llama-server's timings even if the others never apply in this case
-        response_metadata.accumulate_metadata(sse_wrapped, accumulated_completion)
-
-        local function accumulate_content()
-            if sse_parsed.content ~= nil then
-                accumulated_completion.content = (accumulated_completion.content or "") .. sse_parsed.content
-            end
-            -- PRN accumulate the finish_reason too?
-        end
-        accumulate_content()
-
-        -- TODO verify if raw completions even work with new metadata approach (once we're all done with refactors)
-        if not accumulated_completion.metadata.done then
-            return
-        end
-
+    if sse_parsed.choices ~= nil then
+        vim.schedule(function()
+            M.save_records(request, frontend, build_chat_trace_records(request, frontend, accumulated_completion))
+        end)
+    elseif sse_parsed.content ~= nil then
         vim.schedule(function()
             M.save_records(request, frontend, build_raw_trace_records(request, frontend, accumulated_completion))
         end)
     end
-
-    local function log_chat_completion_sse()
-        -- * /v1/chat/completions endpoint llama-server
-        if sse_parsed.choices == nil then
-            return
-        end
-
-        -- * init accum object and store it on request
-        local accumulated_completion = request.accum or AccumulatedCompletion.new()
-        request.accum = accumulated_completion
-
-        response_metadata.accumulate_metadata(sse_wrapped, accumulated_completion)
-
-        local function accumulate_choice(sse)
-            if type(sse.choices) ~= "table" or #sse.choices == 0 then
-                return
-            end
-
-            local choice = sse.choices[1]
-            -- PRN warn if > 1 choices? ... we might have done that elsewhere already?
-            local delta = choice and choice.delta or {}
-            if type(delta) ~= "table" then return end
-            -- TODO we should NOT need to check for a delta!!! take this crap out when you redo the accumulator
-            -- - requires delta to be empty table else things like finish_reason (not on delta) aren't accumulated!
-            -- FYI type(vim.empty_dict()) == "table"
-            --  and #(vim.empty_dict()) == 0
-            --  and next(vim.empty_dict()) == nil   -- DO NOT USE THIS THOUGH :)
-            --  and (vim.empty_dict())[1] == nil -- just like an empty table
-            --  and that's good b/c the SSE w/ finish_reason has a choice w/o a delta:
-            --    choices = { { delta = vim.empty_dict(), finish_reason = "stop", index = 0 } }
-
-            if delta.role ~= nil then
-                accumulated_completion.role = delta.role
-            end
-            local reasoning_content = SSEDeltaWrapped.new(delta):reasoning()
-            if reasoning_content ~= nil then
-                accumulated_completion.reasoning_content = (accumulated_completion.reasoning_content or "") .. reasoning_content
-            end
-            if delta.content ~= nil then
-                accumulated_completion.content = (accumulated_completion.content or "") .. delta.content
-            end
-            if choice and choice.finish_reason ~= nil then
-                accumulated_completion.finish_reason = choice.finish_reason
-            end
-        end
-
-        accumulate_choice(sse_parsed)
-
-        -- PRN drop assistant prefill message before last message in trace?
-        --  else these become part of trace too that is sent back to agents!?
-        --  right now this happens with prefill to block reasoning with Muse Glimmer
-        --  actually I'd need to remove the message over in the AgentsFrontend too (or entirely)
-        --  TODO see notes in AgentsFrontend to figure out where I want this
-        --   and FYI this can affect any frontend, not just Agents... i.e. PredictionsFrontend using non reasoning FIM with Muse Glimmer
-
-        -- TODO do I add to accumulated_message (via request.accum) in AgentsFrontend for tool calls?
-        --   TODO oh wait... when I save this as done does it not have tool call args? until I save a future turn's messages that does have it? cuz I accumulate different message object in frontend?! yikes
-        -- PRN track tool call deltas too? on the response (for output.json)?
-        --   FYI request.body, on next turn, already has the tool call
-        --   so for now, this is not urgent to add to logs here... I can grab trace logs for after model responds to tool call result
-        if not accumulated_completion.metadata.done then
-            return
-        end
-
-        vim.schedule(function()
-            M.save_records(request, frontend, build_chat_trace_records(request, frontend, accumulated_completion))
-        end)
-    end
-
-    log_raw_completion_sse()
-    log_chat_completion_sse()
 end
 
 M.save_records = save_records -- exposed for test stubbing; not part of the public API

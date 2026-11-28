@@ -2,7 +2,6 @@ local log = require("devtools.logs.logger").universal()
 local completion_logger = require("ask-openai.logs.completion_logger")
 local CurlRequest = require("ask-openai.backends.curl_request")
 local SSEDataOnlyParser = require("ask-openai.backends.sse.data_only_parser")
-local AccumulatedCompletion = require("ask-openai.backends.accumulated_completion")
 local safely = require("ask-openai.helpers.safely")
 local SSEWrapped = require("ask-openai.backends.sse_wrapped")
 local json = require('dkjson')
@@ -351,11 +350,6 @@ function Curl.on_one_data_value(data_value, frontend, request)
     if success and sse_parsed then
         local sse_wrapped = SSEWrapped.new(sse_parsed)
         sse_wrapped:log("on_one_data_value[" .. tostring(request.type) .. "]")
-
-        -- accumulate the full completion message here; not passed downstream yet
-        local accum = request.curl_accum or AccumulatedCompletion.new()
-        request.curl_accum = accum
-        accum:add_sse(sse_wrapped)
         frontend.on_parsed_data_sse(sse_wrapped)
         -- FYI not every SSE has to have generated tokens (choices), no need to warn if no parsed value
         completion_logger.log_sse_to_request(sse_wrapped, request, frontend)
