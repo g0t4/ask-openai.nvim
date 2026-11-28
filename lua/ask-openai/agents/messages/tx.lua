@@ -133,7 +133,8 @@ function TxChatMessage:from_assistant_rx_message(rx_message)
     local role = rx_message.role or "assistant"
     local tx_message = TxChatMessage:new(role, rx_message.content) --[[@as Ask_OpenAIChatCompletion_Assistant_TxChatMessage]]
 
-    -- TODO copy metadata that was accumulated (accumulate_metadata) ... cannot do that here though it's too late by this point (after SSEs)
+    -- save accumulated metadata (long term use AccumulatedCompletion)
+    tx_message.metadata = rx_message.metadata
 
     -- TODO! 2026-11-27 either remove this or add it to the projection logic above, it has no business here:
     -- FYI qwen3-8b's template exploded after tool call w/ reasoning_content included: (smth about lstrip).. if I comment out next line, then it works fine (tool calls and all):

@@ -738,15 +738,9 @@ function AgentsFrontend.append_sse_to_accumulated_completion(sse_wrapped, reques
         request.accumulated_model_response_messages[index_base1] = rx_accum_message
     end
 
-    -- * detect if done
-    -- TODO! 2026-11-27 this is why you don't log anything for non-llama-server traces beyond the first request :)
     -- TODO! 2026-11-27 get a real `AccumulatedCompletion.done` boolean that is agnostic of backend
-    local is_done = sse_parsed.timings ~= nil
-    if is_done then
-        -- TODO! 2026-11-27 update to merge with new accumulated_message logic in completion logger
-        -- PRN? STOP GAP set rx_accum_message.last_sse_wrapped = sse_wrapped? (and use it in tx.lua where I build a new sse_wrapped b/c I don't have the one in scope here accessible)
-        rx_accum_message.last_sse = sse_parsed
-    end
+    local response_metadata = require("ask-openai.backends.response_metadata")
+    response_metadata.accumulate_metadata(sse_wrapped, rx_accum_message)
 
     -- * accumulate content
     if choice.delta.content ~= nil then
