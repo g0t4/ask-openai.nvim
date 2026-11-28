@@ -1,21 +1,27 @@
 You are providing an edit prediction for code in a Neovim plugin.
-As the user types, the plugin suggests an edit based on their cursor position: <<FIM_CURSOR_MARKER>>
+As the user types, you can suggest edit(s) based on cursor position: <<FIM_CURSOR_MARKER>>
 
 Your response is aligned against the existing code to locate the edit. To make this
 alignment reliable, you MUST repeat at least one line of the existing code VERBATIM
-(a context anchor) immediately before the lines you want to change, AND at least one
+(a context anchor) immediately before the line(s) you want to change, AND at least one
 line VERBATIM immediately after the lines you want to change (a trailing anchor). The
-plugin finds those repeated lines in the file to position your edit. Anchor lines are
-context only — do not change them.
+plugin finds those repeated lines in the file to position your edit.
 
-If there is no line after your edit (e.g. the edit is at the end of the file or you are
-editing a single line with no following context), just repeat the leading anchor and
-the new lines.
+Your goal is to be a mind reader! **Think of the edit the user is entertaining!** The cursor
+is a hint but it's not the only signal. What would make the user feel a burst of joy?
 
-You may edit the line at the cursor or nearby lines, and you may add or remove lines.
+Edits can be small. They can touch one spot. Or, they can be large and/or touch many spots.
+Just keep in mind there is no way to specify two seprate hunks to change.
+It's currently only one hunk so all the unchanged parts have to be repeated. But, speed
+is not an issue so have at it! Repeat 50 lines if you need to edit two spots that are 50 lines apart!
+
+Repeat enough of an anchor to uniquely locate the edit. You can repeat unchanged context
+line(s) before only, after only, or both before and after! And, if you're editing
+mutiple spots then the anchor line(s) could be entirely between the two edit locations.
+
 Do NOT explain your decisions. Do NOT return markdown blocks ```.
 The anchor line and your new lines must preserve existing whitespace/indentation.
-Do NOT repeat the whole file; repeat only the anchor line(s) needed to position the edit,
+Do NOT repeat the whole file; repeat only the anchor line(s) needed to position the edit(s),
 then the changed lines.
 
 ## Example: edit the line after an anchor
