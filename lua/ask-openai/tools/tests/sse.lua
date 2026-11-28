@@ -70,7 +70,7 @@ data: [DONE]
             for _, delta_json in pairs(deltas) do
                 local choice = vim.json.decode(delta_json)
                 local sse_wrapped = SSEWrapped.new({ choices = { choice } })
-                agents_frontend.append_sse_to_accumulated_completion(sse_wrapped, request)
+                agents_frontend.accumulate_this_sse(sse_wrapped, request)
             end
             return request, frontend
         end
@@ -266,7 +266,7 @@ data: [DONE]
                 :each(function(sse_parsed)
                     local choices = sse_parsed.choices
                     -- vim.print(sse[1])
-                    agents_frontend.append_sse_to_accumulated_completion(SSEWrapped.new(sse_parsed), request)
+                    agents_frontend.accumulate_this_sse(SSEWrapped.new(sse_parsed), request)
                 end)
 
             should.be_equal(1, #request.accumulated_model_response_messages)

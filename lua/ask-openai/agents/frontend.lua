@@ -706,7 +706,7 @@ end
 --- think of this as denormalizing SSEs => into aggregate RxAccumulatedMessage
 ---@param sse_wrapped SSEWrapped
 ---@param request CurlRequestForTrace
-function AgentsFrontend.append_sse_to_accumulated_completion(sse_wrapped, request)
+function AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
     -- *** this is a DENORMALIZER (AGGREGATOR) - CQRS style
     -- rebuilds message as if sent `stream: false`
     -- for message history / follow up
@@ -848,7 +848,7 @@ function AgentsFrontend.on_parsed_data_sse(sse_wrapped)
         return
     end
 
-    AgentsFrontend.append_sse_to_accumulated_completion(sse_wrapped, request)
+    AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
     if sse_wrapped:has_choice() then
         return
     end
