@@ -727,10 +727,6 @@ function AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
         response_metadata.accumulate_metadata(sse_wrapped, m)
     end
 
-    if sse_wrapped:no_choices() then
-        return
-    end
-
     for _, choice in ipairs(sse_wrapped:all_choices()) do
         AgentsFrontend.accum_choice(choice, request)
     end
