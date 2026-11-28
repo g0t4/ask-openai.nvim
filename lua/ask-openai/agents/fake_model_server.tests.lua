@@ -525,17 +525,14 @@ describe("FakeModelServer - AgentsFrontend integration", function()
         -- Wait for async completion (on_curl_exited_successfully uses vim.schedule)
         local ok = vim.wait(1000, function()
             return trace.last_request
-                and trace.last_request.accumulated_model_response_messages
-                and #trace.last_request.accumulated_model_response_messages > 0
+                and trace.last_request.curl_accum
         end, 10)
 
         assert.is_true(ok, "should receive accumulated response")
 
         local request = trace.last_request
         assert.is_not_nil(request, "last_request should be set")
-        assert.are.same(1, #request.accumulated_model_response_messages)
-
-        local rx_message = request.accumulated_model_response_messages[1]
+        local rx_message = request.curl_accum
         assert.are.same("assistant", rx_message.role)
         assert.are.same("Hello from the agent!", rx_message.content)
         assert.are.same("stop", rx_message.finish_reason)
@@ -561,13 +558,12 @@ describe("FakeModelServer - AgentsFrontend integration", function()
 
         local ok = vim.wait(1000, function()
             return trace.last_request
-                and trace.last_request.accumulated_model_response_messages
-                and #trace.last_request.accumulated_model_response_messages > 0
+                and trace.last_request.curl_accum
         end, 10)
 
         assert.is_true(ok, "should receive accumulated response")
 
-        local rx_message = trace.last_request.accumulated_model_response_messages[1]
+        local rx_message = trace.last_request.curl_accum
         assert.are.same("Let me think...", rx_message.reasoning_content)
         assert.are.same("The answer is 42.", rx_message.content)
     end)
@@ -591,13 +587,12 @@ describe("FakeModelServer - AgentsFrontend integration", function()
 
         local ok = vim.wait(1000, function()
             return trace.last_request
-                and trace.last_request.accumulated_model_response_messages
-                and #trace.last_request.accumulated_model_response_messages > 0
+                and trace.last_request.curl_accum
         end, 10)
 
         assert.is_true(ok, "should receive accumulated response")
 
-        local rx_message = trace.last_request.accumulated_model_response_messages[1]
+        local rx_message = trace.last_request.curl_accum
         assert.are.same(1, #rx_message.tool_calls, "should have 1 tool call")
 
         local tool_call = rx_message.tool_calls[1]

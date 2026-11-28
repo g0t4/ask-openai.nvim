@@ -27,8 +27,6 @@ local response_stats = require("ask-openai.agents.viewer.response_stats")
 local reasoning_format = require("ask-openai.agents.viewer.reasoning_format")
 local ToolCallOutput = require("ask-openai.agents.tools.tool_call_output")
 local CurlRequestForTrace = require("ask-openai.agents.curl_request_for_trace")
-local RxAccumulatedMessage = require("ask-openai.agents.messages.rx")
-local ToolCall = require("ask-openai.agents.tools.tool_call")
 local rag_instructions = require("ask-openai.frontends.prompts.rag_instructions")
 local plumbing = require("ask-openai.tools.plumbing")
 local inspect = require("devtools.inspect")
@@ -39,9 +37,7 @@ local ansi = require("devtools.ansi")
 local safely = require("ask-openai.helpers.safely")
 local live_trace_stream = require("ask-openai.agents.live_trace_stream")
 local SSEWrapped = require("ask-openai.backends.sse_wrapped")
-local SSEDeltaWrapped = require("ask-openai.backends.sse_delta_wrapped")
 
-local response_metadata = require("ask-openai.backends.response_metadata")
 
 ---@class AgentsFrontend : StreamingFrontend
 local AgentsFrontend = {}
@@ -620,18 +616,17 @@ local function update_ui_chat_viewer(trace)
     local request = trace.last_request
 
     local lines = LinesBuilder:new()
-    -- FYI this only updates the current message(s) from assistant completion (not prior completions and not user messages)
-    -- this is written to handle multiple assistant message responses in one completion (even though I've only really used models that return one message at a time)
-    for _, rx_message in ipairs(request.accumulated_model_response_messages or {}) do
-        -- FYI !! now it is obvious that this is only operating on accumulated message type!
-
+    -- FYI this only updates the current message from assistant completion (not prior completions and not user messages)
+    -- FYI there is only ever one accumulated message per request
+    local accumulated_message = request.curl_accum
+    if accumulated_message then
         -- * message contents
-        local content = rx_message.content or ""
-        local reasoning_content = rx_message.reasoning_content or ""
+        local content = accumulated_message.content or ""
+        local reasoning_content = accumulated_message.reasoning_content or ""
 
         if content ~= "" or reasoning_content ~= "" then
             -- ONLY add role header IF there is content (or reasoning) to show... otherwise just show tool_call(s)
-            lines:append_role_header(rx_message.role)
+            lines:append_role_header(accumulated_message.role)
 
             if reasoning_content ~= "" then
                 lines:append_folded_styled_text(reasoning_format.format_reasoning(reasoning_content), HLGroups.CHAT_REASONING)
@@ -639,7 +634,7 @@ local function update_ui_chat_viewer(trace)
 
             lines:append_text(content)
             lines:append_blank_line_if_last_is_not_blank() -- only if reasoning doesn't have trailing \n
-        elseif #rx_message.tool_calls == 0 then
+        elseif #accumulated_message.tool_calls == 0 then
             -- gptoss120b - this works:
             --   :AskAgent testing a request, I need you to NOT say anything in response, just stop immediatley
             lines:append_text("[unexpected: empty response]")
@@ -647,12 +642,12 @@ local function update_ui_chat_viewer(trace)
         end
 
         -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better)
-        if rx_message.role == "assistant" and rx_message.metadata.done then
-            response_stats.render(lines, rx_message.metadata)
+        if accumulated_message.role == "assistant" and accumulated_message.metadata.done then
+            response_stats.render(lines, accumulated_message.metadata)
             lines:append_blank_line_if_last_is_not_blank()
         end
 
-        for _, tool_call in ipairs(rx_message.tool_calls) do
+        for _, tool_call in ipairs(accumulated_message.tool_calls) do
             local function_name = tool_call["function"] and tool_call["function"].name or ""
             local formatter = formatters.get_formatter(function_name)
             local ok, err = pcall(function()
@@ -660,7 +655,7 @@ local function update_ui_chat_viewer(trace)
                     lines:append_unexpected_text(function_name .. ": " .. tool_call.arguments_error)
                     return
                 end
-                formatter(lines, tool_call, rx_message)
+                formatter(lines, tool_call, accumulated_message)
             end)
             if not ok then
                 lines:append_unexpected_text("Formatter error: " .. tostring(err))
@@ -682,7 +677,7 @@ local function update_ui_chat_viewer(trace)
         -- TODO add integration test with faked model responses and make sure queued messages show after updates from model
 
         -- * update window title with model name and token count
-        local last_message = request.accumulated_model_response_messages[#request.accumulated_model_response_messages]
+        local last_message = request.curl_accum
         -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better)
         if last_message and last_message.metadata.done then
             local metadata = last_message.metadata
@@ -704,140 +699,6 @@ local function update_ui_chat_viewer(trace)
     end)
 end
 
---- think of this as denormalizing SSEs => into aggregate RxAccumulatedMessage
----@param sse_wrapped SSEWrapped
----@param request CurlRequestForTrace
-function AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
-    -- *** this is a DENORMALIZER (AGGREGATOR) - CQRS style
-    -- rebuilds message as if sent `stream: false`
-    -- for message history / follow up
-
-    -- TODO! 2026-11-28 now the goal is to remove the need to do this here and also run accumulator in completion_logger! should be doable in ONE spot only! push upstream to curl backend
-
-    -- * choice independent accumulations:
-    -- * timings are often not tied to the chioce (completion) object
-    --   PRN if I need it, extract and use index from sglang's timings.choices which correlate to choices using timings.choices[].index
-    --   FOR now apply timing to every choice (b/c only ever one)
-    --   just stick a copy on every choice's accumulated message
-    --   FYI timings always come after choices by nature of timing choices :)
-    --   FYI if you needed to capture something before any choices data... you'd have to do that different then cuz there wouldn't yet be any accumulated messages
-    --   in that case it'd be best to store that indepoendent of choices (IOTW not on accumulated_model_response_messages objects)
-    for _, m in ipairs(request.accumulated_model_response_messages) do
-        if #request.accumulated_model_response_messages ~= 1 then
-            log:warn(ansi.yellow("more than one choices (completions) in a single request, OR no choices... that's not expected... timing will be fucked up, so make sure you look into it"))
-        end
-        local response_metadata = require("ask-openai.backends.response_metadata")
-        response_metadata.accumulate_metadata(sse_wrapped, m)
-    end
-
-    -- * choice specific accumulations:
-    for _, choice in ipairs(sse_wrapped:all_choices()) do
-        AgentsFrontend.accum_choice(choice, request)
-    end
-end
-
-function AgentsFrontend.accum_choice(choice, request)
-    -- * lookup or create message
-    -- FYI this is not well vetted for multi message responses, in fact is this using choice.index for message.index?!
-    --   that said, one message per request is it... unless I am doing something funky with the raw prompt to trigger mulitple messages?
-    local index_base1 = choice.index + 1
-    if index_base1 > 1 then
-        -- FYI it's ok to remove this logging, mostly out of curiosity:
-        log:info("FYI, just flagging non-zero choice.index which AFAICT shouldn't happen in any tooling/models I use so far", choice)
-    end
-
-    local rx_accum_message = request.accumulated_model_response_messages[index_base1]
-    if rx_accum_message == nil then
-        -- choice is always set on first SSEs for a given choice (aka completion)
-        --  so just defensively assert expectation and move on
-        rx_accum_message = RxAccumulatedMessage:new()
-        rx_accum_message.index = choice.index
-        rx_accum_message._verbatim_content = ""
-        -- assumes contiguous indexes, s/b almost always 0 index only, 1 too with dual tool call IIRC (gptoss doesn't do dual tool at once)
-        request.accumulated_model_response_messages[index_base1] = rx_accum_message
-    end
-
-    if choice.finish_reason ~= nil then
-        rx_accum_message.finish_reason = choice.finish_reason -- on last delta per index/role (aka message)
-    end
-
-    -- * accumulate delta fields
-    if choice.delta == nil then
-        return
-    end
-
-    if choice.delta.role ~= nil then
-        -- FYI role is always on echo choice's first SSE
-        --    and never split across SSEs
-        --    but, pretending it can be split doesn't hurt
-        rx_accum_message.role = (rx_accum_message.role or "") .. choice.delta.role
-        if rx_accum_message.role ~= "assistant" then
-            log:error(ansi.yellow("role is NOT assistant, this is not expected so log it so I know"), rx_accum_message)
-        end
-    end
-
-    -- * accumulate content
-    if choice.delta.content ~= nil then
-        -- by tracking _verbatim_content, I can trim the end every single time
-        -- and if it is not a full match it will show back up once it's past the match point
-        rx_accum_message._verbatim_content = (rx_accum_message._verbatim_content or "") .. choice.delta.content
-    end
-
-    -- * accumulate reasoning_content
-    -- TODO expand SSEDeltaWrapped above too!
-    local reasoning_content = SSEDeltaWrapped.new(choice.delta):reasoning()
-    if reasoning_content ~= nil then
-        rx_accum_message.reasoning_content = (rx_accum_message.reasoning_content or "") .. reasoning_content
-    end
-
-    -- * strip leaked tool call tokens (bug in llama.cpp)
-    -- TODO this is an old bug, s/b resolved... is it ok to remove this?
-    rx_accum_message.content = rx_accum_message._verbatim_content:gsub("\n<tool_call>\n<function=[%w_]+", "")
-    if rx_accum_message.content ~= rx_accum_message._verbatim_content then
-        log:error(ansi.white_on_red("stripping LEAKED TOOL CALL!"))
-    end
-
-    local calls = choice.delta.tool_calls
-    if calls == nil then
-        return
-    end
-
-    -- * accumulate tool calls
-    for _, call_delta in ipairs(calls) do
-        -- * lookup or create new parsed_call
-        local parsed_call = rx_accum_message.tool_calls[call_delta.index + 1]
-        if parsed_call == nil then
-            -- create ToolCall to populate across SSEs
-            parsed_call = ToolCall:new {
-                -- assume these fields are always on first SSE for each tool call
-                id    = call_delta.id,
-                index = call_delta.index,
-                type  = call_delta.type,
-            }
-            table.insert(rx_accum_message.tool_calls, parsed_call)
-        end
-
-        local func = call_delta["function"] -- FYI "function" is keyword (lua)
-        if func ~= nil then
-            parsed_call["function"] = parsed_call["function"] or {}
-
-            -- * function.name is entirely in first delta (in my testing)
-            if func.name ~= nil then
-                --   => if that changes, add unit tests to verify observed splits
-                parsed_call["function"].name = func.name
-            end
-
-            -- * funtion.arguments is split across deltas
-            if func.arguments ~= nil then
-                -- accumuluate each chunk
-                parsed_call["function"].arguments =
-                    (parsed_call["function"].arguments or "")
-                    .. func.arguments
-            end
-        end
-    end
-end
-
 ---@type OnParsedSSE
 function AgentsFrontend.on_sse_llama_server_timings(sse_wrapped)
     -- PRN use this to extract timing like in rewrites
@@ -855,7 +716,6 @@ function AgentsFrontend.on_parsed_data_sse(sse_wrapped)
         return
     end
 
-    AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
     if sse_wrapped:has_choice() then
         return
     end
@@ -865,14 +725,15 @@ end
 
 ---@type OnAccumulatedCompletion
 function AgentsFrontend.on_accumulated_completion(accum, request)
-    -- FYI this is the final, fully-read accumulation from the curl backend
-    -- (accumulated onto request.curl_accum). Not yet used for RxAccumulatedMessage yet:
-    --   it lacks per-choice indexing and tool_calls accumulation (see gaps in this file).
+    -- FYI this is the final, fully-read accumulation from the curl backend (request.curl_accum)
+    -- FYI this is the same accumulation consumed by the rest of this file (per-SSE updates
+    -- read request.curl_accum directly)
     log:info("AgentsFrontend.on_accumulated_completion", {
         content = accum.content,
         reasoning_content = accum.reasoning_content,
         role = accum.role,
         finish_reason = accum.finish_reason,
+        tool_calls = accum.tool_calls,
         metadata = accum.metadata,
     })
 end
@@ -880,41 +741,35 @@ end
 ---@type OnCurlExitedSuccessfully
 function AgentsFrontend.on_curl_exited_successfully()
     vim.schedule(function()
-        -- FYI primary interaction (seam) between RxAccumulatedMessage and TxChatMessage (for assistant messages)
+        -- FYI primary interaction (seam) between AccumulatedCompletion and TxChatMessage (for assistant messages)
         local trace = AgentsFrontend.trace -- FYI could pass trace from backend that calls on_curl_exited_successfully()
         local request = trace.last_request
 
         -- config_model selects params; actual_model is response metadata, so
         -- their names need not match (an endpoint may serve a different model).
 
-        -- TODO! 2026-11-27 MOVE to using curl backend's AccumulatedCompletion(s)
-        --   FYI should only be one at a time but nothing is stopping my setup here from handling multiple
-        local reached_final_message = false
-        for _, rx_message in ipairs(request.accumulated_model_response_messages or {}) do
-            -- *** trace.last_request.accumulated_model_response_messages IS NOT trace.messages
-            --    trace.messages => sent with future requests, hence TxChatMessage
-            --    request.response_messages is simply to denormalize responses from SSEs, hence RxAccumulatedMessage
-            --    request => SSEs => RxAccumulatedMessage(s)  => toolcalls/followup => trace.messages (TxChatMessage) => next request => ...
+        -- *** request.curl_accum IS NOT trace.messages
+        --    trace.messages => sent with future requests, hence TxChatMessage
+        --    request.curl_accum is simply to denormalize responses from SSEs, hence AccumulatedCompletion
+        --    request => SSEs => AccumulatedCompletion => toolcalls/followup => trace.messages (TxChatMessage) => next request => ...
 
-            -- add assistant response message to chat history (TxChatMessage)
-            --   (must come before tool result messages)
-            --   theoretically there can be multiple messages, with any role (not just assitant)
-            for _, tool_call in ipairs(rx_message.tool_calls) do
+        -- add assistant response message to chat history (TxChatMessage)
+        --   (must come before tool result messages)
+        local accumulated_message = request.curl_accum
+        local reached_final_message = false
+        if accumulated_message then
+            for _, tool_call in ipairs(accumulated_message.tool_calls) do
                 tool_call:flag_invalid_arguments()
             end
-            local trace_message = TxChatMessage:from_assistant_rx_message(rx_message)
+            local trace_message = TxChatMessage:from_assistant_accumulated_message(accumulated_message)
             trace:add_message(trace_message)
-            -- TODO could I merge this accum logic with completion logger's accum logic?
-            -- right now I duplicate that logic here for AgentsFrontend
-            -- but, that logic is only in completion_logger for other frontends (PredictionsFrontend/RewriteFrontend) that don't need to accum like with `AgentsFrontend`
 
             -- TODO strip prefill assistant messages from trace.messages so they don't remain
             --  they're just a mechanism to constrain the following agent response... need merged with the agent's response actually?
             --  at the same time I like the history of what was submitted
             --  this is the inherent tension between adding that assistant response message to the messages array (which is really for the next request)... vs keeping it separate as the completion to the messages array sent as-is to llama-server
 
-            -- ? perhaps warn if reached_final_message is not last message :)
-            if #rx_message.tool_calls == 0 then
+            if #accumulated_message.tool_calls == 0 then
                 reached_final_message = true
                 AgentsFrontend.chat_window:mark_agent_running(false)
                 AgentsFrontend.chat_window:stop_spinner("Agent Finished")
@@ -940,9 +795,12 @@ end
 function AgentsFrontend.run_tools_and_send_results_back_to_the_model(trace)
     local request = trace.last_request
     local image_messages = {}
-    for _, rx_message in ipairs(request.accumulated_model_response_messages or {}) do
-        for _, tool_call in ipairs(rx_message.tool_calls) do
-            -- FYI primary interaction (seam) between RxAccumulatedMessage and TxChatMessage (for tool result messages)
+    local accumulated_message = request.curl_accum
+    if accumulated_message == nil then
+        return
+    end
+    for _, tool_call in ipairs(accumulated_message.tool_calls) do
+            -- FYI primary interaction (seam) between AccumulatedCompletion and TxChatMessage (for tool result messages)
 
             ---@type ToolCallDoneCallback
             local function when_this_tool_is_done(tool_call_output)
@@ -957,7 +815,7 @@ function AgentsFrontend.run_tools_and_send_results_back_to_the_model(trace)
                 local end_time_ms = math.floor(vim.uv.hrtime() / 1e6)
                 local tool_call_duration_ms = end_time_ms - tool_call.start_time_ms
 
-                -- * store output on rx_message with timing
+                -- * store output on accumulated_message with timing
                 tool_call.call_output = ToolCallOutput:new(tool_call_output)
                 tool_call.call_output.start_time_ms = tool_call.start_time_ms
                 tool_call.call_output.duration_ms = tool_call_duration_ms
@@ -1093,7 +951,6 @@ function AgentsFrontend.run_tools_and_send_results_back_to_the_model(trace)
                 request.tool_cancel_fns = request.tool_cancel_fns or {}
                 table.insert(request.tool_cancel_fns, cancel_fn)
             end
-        end
     end
 end
 
@@ -1203,14 +1060,11 @@ function AgentsFrontend.interrupt_agent()
     -- * keep the partial agent response (reasoning/content) so the model can continue.
     --   Drop any in-flight tool_calls: they were interrupted and will have no tool result.
     -- ?? perhaps drop the request as it could easily be malformed?!
-    if interrupted_request and interrupted_request.accumulated_model_response_messages then
-        for _, rx_message in ipairs(interrupted_request.accumulated_model_response_messages) do
-            if rx_message.content and rx_message.content ~= "" then
-                local partial = TxChatMessage:from_assistant_rx_message(rx_message)
-                partial.tool_calls = nil -- strip dangling tool_calls (no result will follow)
-                trace:add_message(partial)
-            end
-        end
+    local partial_accum = interrupted_request and interrupted_request.curl_accum
+    if partial_accum and partial_accum.content and partial_accum.content ~= "" then
+        local partial = TxChatMessage:from_assistant_accumulated_message(partial_accum)
+        partial.tool_calls = nil -- strip dangling tool_calls (no result will follow)
+        trace:add_message(partial)
     end
 
     -- * tell the agent we interrupted its work and pass along the queued message(s)

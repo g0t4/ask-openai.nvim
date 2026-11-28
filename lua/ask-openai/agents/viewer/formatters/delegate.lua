@@ -6,7 +6,7 @@ local M = {}
 --- Decode and extract key fields from delegate tool arguments.
 ---
 ---@param args_json string
----@param message RxAccumulatedMessage
+---@param message AccumulatedCompletion
 ---@return table? decoded_args
 local function decode_delegate_args(args_json, message)
     if message:is_still_streaming() then

@@ -1,7 +1,6 @@
 local test_setup = require("ask-openai.helpers.test_setup")
 test_setup.modify_package_path()
 
-local agents_frontend = require("ask-openai.agents.frontend")
 local SSEWrapped = require("ask-openai.backends.sse_wrapped")
 local text = require("ask-openai.helpers.text")
 require("ask-openai.helpers.buffers")
@@ -12,67 +11,21 @@ local should = require("devtools.tests.should")
 -- ***! use <leader>u to run tests in this file! (habituate that, don't type out the cmd yourself)
 
 describe("tool use SSE parsing in /v1/chat/completions", function()
-    ---@class FakeFrontend : StreamingFrontend
-    local FakeFrontend = {}
-    ---@return FakeFrontend
-    function FakeFrontend:new()
-        -- create a table and attach methods
-        local f = setmetatable({}, { __index = self })
-
-        f.on_parsed_data_sse_calls = {}
-        f.process_finish_reason_calls = {}
-
-        -- if I make actual frontends into a class.. then I can break these out:
-        --   but for now I need the closure to get to "self" which is "f" here
-        --   b/c I am not calling with ":" and likely wont ever
-
-        ---@type OnParsedSSE
-        function f.on_parsed_data_sse(sse_parsed)
-            table.insert(f.on_parsed_data_sse_calls, sse_parsed)
-        end
-
-        ---@type OnParsedSSE
-        function f.on_sse_llama_server_timings(sse_parsed)
-        end
-
-        ---@type ExplainError
-        function f.explain_error(text)
-        end
-
-        return f
-    end
-
     describe("streaming tool_calls parses all SSEs", function()
         it("on_delta, thru on_chunk, reconstitutes messages (integration test) ", function()
-            -- TODO add more advanced examples (multiple tool calls, multiple message [non tool call style])
-            --   IOTW index != 0 and role parsing (perhaps even group by role?)
-            --
-            local events = [[
-data: {"id":"chatcmpl-d0c68c86be0641129cffa5053c0c217e","object":"chat.completion.chunk","created":1744513664,"model":"","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
-data: {"id":"chatcmpl-d0c68c86be0641129cffa5053c0c217e","object":"chat.completion.chunk","created":1744513664,"model":"","choices":[{"index":0,"delta":{"tool_calls":[{"id":"chatcmpl-tool-ca99dda515524c6abe47d1ea22813507","type":"function","index":0,"function":{"name":"run_command"}}]},"logprobs":null,"finish_reason":null}]}
-data: {"id":"chatcmpl-d0c68c86be0641129cffa5053c0c217e","object":"chat.completion.chunk","created":1744513664,"model":"","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"command\": \""}}]},"logprobs":null,"finish_reason":null}]}
-data: {"id":"chatcmpl-d0c68c86be0641129cffa5053c0c217e","object":"chat.completion.chunk","created":1744513664,"model":"","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ls"}}]},"logprobs":null,"finish_reason":null}]}
-data: {"id":"chatcmpl-d0c68c86be0641129cffa5053c0c217e","object":"chat.completion.chunk","created":1744513664,"model":"","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"}"}}]},"logprobs":null,"finish_reason":null}]}
-data: {"id":"chatcmpl-d0c68c86be0641129cffa5053c0c217e","object":"chat.completion.chunk","created":1744513664,"model":"","choices":[{"index":0,"delta":{"content":""},"logprobs":null,"finish_reason":"tool_calls","stop_reason":null}]}
-data: [DONE]
-            ]]
-            local frontend = FakeFrontend:new()
-            local request = {}
         end)
 
         local function call_on_delta(choices)
-            local frontend = FakeFrontend:new()
-            local request = {
-                accumulated_model_response_messages = {}
-            }
+            local request = { curl_accum = nil }
 
             local deltas = text.split_lines_skip_empties(choices)
             for _, delta_json in pairs(deltas) do
                 local choice = vim.json.decode(delta_json)
                 local sse_wrapped = SSEWrapped.new({ choices = { choice } })
-                agents_frontend.accumulate_this_sse(sse_wrapped, request)
+                request.curl_accum = request.curl_accum or require("ask-openai.backends.accumulated_completion").new()
+                request.curl_accum:add_sse(sse_wrapped)
             end
-            return request, frontend
+            return request
         end
 
 
@@ -98,8 +51,7 @@ data: [DONE]
 
             local request = call_on_delta(choices)
 
-            should.be_equal(1, #request.accumulated_model_response_messages)
-            local rx_message = request.accumulated_model_response_messages[1]
+            local rx_message = request.curl_accum
             should.be_equal(0, rx_message.index)
             should.be_equal("assistant", rx_message.role)
             should.be_equal("My name is Neo Vim.", rx_message.content)
@@ -123,10 +75,9 @@ data: [DONE]
                     {"index":0,"delta":{"content":""},"finish_reason":"tool_calls"}
             ]]
 
-            local request, frontend = call_on_delta(choices)
+            local request = call_on_delta(choices)
             -- print("request", vim.inspect(request))
-            should.be_equal(1, #request.accumulated_model_response_messages)
-            local rx_message = request.accumulated_model_response_messages[1]
+            local rx_message = request.curl_accum
             should.be_equal(0, rx_message.index)
             should.be_equal("assistant", rx_message.role)
             should.be_equal("tool_calls", rx_message.finish_reason)
@@ -175,9 +126,8 @@ data: [DONE]
                 {"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"}"}}]},"logprobs":null,"finish_reason":null}
                 {"index":0,"delta":{"content":""},"logprobs":null,"finish_reason":"tool_calls","stop_reason":null}
             ]]
-            local request, frontend = call_on_delta(choices)
-            should.be_equal(1, #request.accumulated_model_response_messages)
-            local rx_message = request.accumulated_model_response_messages[1]
+            local request = call_on_delta(choices)
+            local rx_message = request.curl_accum
             should.be_equal("assistant", rx_message.role)
             -- FYI VLLM IS NOT DUPLICATING ATTRS like role across all deltas, just on first one it seems
             should.be_equal(0, rx_message.index)
@@ -222,10 +172,8 @@ data: [DONE]
                 {"finish_reason":"tool_calls","index":0,"delta":{}}
             ]]
 
-            local request, frontend = call_on_delta(choices)
-            should.be_equal(1, #request.accumulated_model_response_messages)
-
-            local rx_message = request.accumulated_model_response_messages[1]
+            local request = call_on_delta(choices)
+            local rx_message = request.curl_accum
             should.be_equal(0, rx_message.index) -- must send this back to OpenAI, so yes I need this
             should.be_equal("", rx_message.content)
             should.be_equal("assistant", rx_message.role)
@@ -256,8 +204,7 @@ data: [DONE]
             -- FYI see llama-server-tool-call.md for full response capture
             local sses_json = vim.fn.readfile("lua/ask-openai/tools/tests/captures/weather-mixed-content-toolcall-sses.json")
             -- vim.print(ss_events)
-            local frontend = FakeFrontend:new()
-            local request = { accumulated_model_response_messages = {} }
+            local request = { curl_accum = nil }
 
             local sses = vim.iter(sses_json)
                 :map(function(line)
@@ -266,19 +213,18 @@ data: [DONE]
                 :each(function(sse_parsed)
                     local choices = sse_parsed.choices
                     -- vim.print(sse[1])
-                    agents_frontend.accumulate_this_sse(SSEWrapped.new(sse_parsed), request)
+                    request.curl_accum = request.curl_accum or require("ask-openai.backends.accumulated_completion").new()
+                    request.curl_accum:add_sse(SSEWrapped.new(sse_parsed))
                 end)
 
-            should.be_equal(1, #request.accumulated_model_response_messages)
-
-            local rx_message = request.accumulated_model_response_messages[1]
+            local rx_message = request.curl_accum
             should.be_equal(0, rx_message.index)
 
+            -- FYI leak-strip was dropped; content is now accumulated verbatim
             local content_only = "Hi there! Let me check the current weather for Washington DC for you."
             local tool_call_only = "\n<tool_call>\n<function=get_current_weather"
             local mixed = content_only .. tool_call_only
-            should.be_equal(mixed, rx_message._verbatim_content)
-            should.be_equal(content_only, rx_message.content)
+            should.be_equal(mixed, rx_message.content)
 
             should.be_equal("assistant", rx_message.role)
             should.be_equal("tool_calls", rx_message.finish_reason)

@@ -1,19 +1,22 @@
 local log = require("devtools.logs.logger").universal()
 local response_metadata = require("ask-openai.backends.response_metadata")
 local SSEDeltaWrapped = require("ask-openai.backends.sse_delta_wrapped")
+local ToolCall = require("ask-openai.agents.tools.tool_call")
 
 ---@class AccumulatedCompletion
+---@field index integer -- usually 0 (single-choice requests)
+---@field role? string
 ---@field content? string
 ---@field reasoning_content? string
----@field role? string
 ---@field finish_reason? string
+---@field tool_calls ToolCall[] -- empty if none
 ---@field metadata table
 local AccumulatedCompletion = {}
 AccumulatedCompletion.__index = AccumulatedCompletion
 
 ---@return AccumulatedCompletion
 function AccumulatedCompletion.new()
-    return setmetatable({ metadata = {} }, AccumulatedCompletion)
+    return setmetatable({ metadata = {}, tool_calls = {}, index = 0 }, AccumulatedCompletion)
 end
 
 ---@param delta table
@@ -35,10 +38,53 @@ local function accumulate_delta(delta, accumulated_completion)
     if delta.content ~= nil and delta.content ~= vim.NIL then
         accumulated_completion.content = (accumulated_completion.content or "") .. delta.content
     end
+
+    local calls = delta.tool_calls
+    if calls == nil or calls == vim.NIL then
+        return
+    end
+
+    for _, call_delta in ipairs(calls) do
+        if type(call_delta) == "table" then
+            local call_index = call_delta.index
+            if call_index == nil or call_index == vim.NIL then
+                -- fall back to next available slot
+                call_index = #accumulated_completion.tool_calls
+            end
+
+        local parsed_call = accumulated_completion.tool_calls[call_index + 1]
+        if parsed_call == nil then
+            parsed_call = ToolCall:new {
+                id = call_delta.id,
+                index = call_index,
+                type = call_delta.type,
+            }
+            table.insert(accumulated_completion.tool_calls, parsed_call)
+        end
+
+        local func = call_delta["function"] -- FYI "function" is keyword (lua)
+        if func ~= nil then
+            parsed_call["function"] = parsed_call["function"] or {}
+
+            if func.name ~= nil then
+                --   => if that changes, add unit tests to verify observed splits
+                parsed_call["function"].name = func.name
+            end
+
+            if func.arguments ~= nil then
+                -- accumuluate each chunk
+                parsed_call["function"].arguments =
+                    (parsed_call["function"].arguments or "")
+                    .. func.arguments
+            end
+        end
+        end
+    end
 end
 
 ---@param sse_wrapped SSEWrapped
 function AccumulatedCompletion:add_sse(sse_wrapped)
+    self._last_added_sse = sse_wrapped
     local sse = sse_wrapped.sse_parsed
 
     -- * metadata accumulation (shared with downstream)
@@ -53,10 +99,23 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
     if type(sse.choices) == "table" then
         for _, choice in ipairs(sse.choices) do
             if type(choice) == "table" then
-                accumulate_delta(choice.delta, self)
+                self.content = self.content or ""
+
+                local choice_index = choice.index
+                if choice_index ~= nil and choice_index ~= vim.NIL and choice_index ~= 0 then
+                    -- we assume one max choice (index == 0); anything else is a busted scenario
+                    local message = "AccumulatedCompletion.add_sse bust: choice index " .. tostring(choice_index) .. " not supported (expected 0). This should not happen; please report."
+                    log:error(message, vim.inspect(sse))
+                    error(message)
+                end
+
+                self.index = 0
+
                 if choice.finish_reason ~= nil and choice.finish_reason ~= vim.NIL then
                     self.finish_reason = choice.finish_reason
                 end
+
+                accumulate_delta(choice.delta, self)
             end
         end
     end
@@ -66,6 +125,7 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
         reasoning_content = self.reasoning_content,
         role = self.role,
         finish_reason = self.finish_reason,
+        tool_calls = self.tool_calls,
         metadata = self.metadata,
     })
 end

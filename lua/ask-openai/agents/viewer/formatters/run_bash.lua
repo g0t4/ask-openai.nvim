@@ -8,7 +8,7 @@ local M = {}
 --- Format the command header text for a run_bash tool call.
 ---
 ---@param args_json string
----@param message RxAccumulatedMessage
+---@param message AccumulatedCompletion
 ---@return string: header
 ---@return table?: decoded_args
 local function get_tool_header_text(args_json, message)

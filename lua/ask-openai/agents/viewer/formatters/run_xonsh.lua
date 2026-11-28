@@ -21,7 +21,7 @@ end
 --- otherwise return the plain tool name (the multi-line code is shown as a block).
 ---
 ---@param args_json string
----@param message RxAccumulatedMessage
+---@param message AccumulatedCompletion
 ---@return string header
 ---@return table? decoded_args
 local function get_header_text(args_json, message)

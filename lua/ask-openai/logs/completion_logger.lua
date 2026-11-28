@@ -121,10 +121,16 @@ end
 ---@param request CurlRequest|CurlRequestForTrace
 ---@param frontend StreamingFrontend
 function M.log_sse_to_request(sse_wrapped, request, frontend)
-    -- * all accumulation lives here, on request.curl_accum
-    local accumulated_completion = request.curl_accum or AccumulatedCompletion.new()
-    request.curl_accum = accumulated_completion
-    accumulated_completion:add_sse(sse_wrapped)
+    -- * accumulation already happened upstream (curl backend); consume it here
+    local accumulated_completion = request.curl_accum
+    if accumulated_completion == nil then
+        -- non-curl callers (tests, others): accumulate here
+        accumulated_completion = AccumulatedCompletion.new()
+        request.curl_accum = accumulated_completion
+    end
+    if accumulated_completion._last_added_sse ~= sse_wrapped then
+        accumulated_completion:add_sse(sse_wrapped)
+    end
 
     if accumulated_completion.metadata.done == nil then
         return

@@ -16,7 +16,7 @@ describe("CurlRequestForTrace", function()
         assert.equal(request.body, params.body, "should have fields from CurlRequest (parent type)")
         assert.equal(request.base_url, "base_url")
         assert.equal(request.endpoint, CompletionsEndpoints.v1_chat_completions)
-        assert.same(request.accumulated_model_response_messages, {}, "should have fields from CurlRequestForTrace too")
+        assert.is_nil(request.curl_accum, "should have fields from CurlRequestForTrace too")
 
         assert.equal(request.terminate, CurlRequest.terminate, "should have methods from CurlRequest")
     end)

@@ -1,6 +1,6 @@
 require("ask-openai.helpers.test_setup").modify_package_path()
 require("ask-openai.backends.sse.parsers")
-local frontend = require("ask-openai.agents.frontend")
+local AccumulatedCompletion = require("ask-openai.backends.accumulated_completion")
 local SSEWrapped = require("ask-openai.backends.sse_wrapped")
 local SSEDeltaWrapped = require("ask-openai.backends.sse_delta_wrapped")
 
@@ -20,9 +20,9 @@ describe("backend reasoning field normalization", function()
             assert.equals(case.expected, SSEDeltaWrapped.new(choice.delta):reasoning())
             assert.equals(case.expected or "", parse_sse_v1_chat_completions(SSEWrapped.new(sse)).reasoning_content)
             assert.same(original, sse)
-            local request = { accumulated_model_response_messages = {} }
-            frontend.accumulate_this_sse(SSEWrapped.new({ choices = { vim.deepcopy(choice) } }), request)
-            local message = request.accumulated_model_response_messages[1]
+            local request = { curl_accum = AccumulatedCompletion.new() }
+            request.curl_accum:add_sse(SSEWrapped.new({ choices = { vim.deepcopy(choice) } }))
+            local message = request.curl_accum
             assert.equals(case.expected, message.reasoning_content)
             assert.is_nil(message.reasoning)
             assert.same(original, sse)
@@ -30,13 +30,13 @@ describe("backend reasoning field normalization", function()
     end
 
     it("accumulates mixed field names once into reasoning_content", function()
-        local request = { accumulated_model_response_messages = {} }
+        local request = { curl_accum = AccumulatedCompletion.new() }
         for _, delta in ipairs({ { reasoning = "first " },
             { reasoning_content = "second", reasoning = "duplicate" },
             { content = "answer" } }) do
-            frontend.accumulate_this_sse(SSEWrapped.new({ choices = { { index = 0, delta = delta } } }), request)
+            request.curl_accum:add_sse(SSEWrapped.new({ choices = { { index = 0, delta = delta } } }))
         end
-        local message = request.accumulated_model_response_messages[1]
+        local message = request.curl_accum
         assert.equals("first second", message.reasoning_content)
         assert.equals("answer", message.content)
     end)

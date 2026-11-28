@@ -48,16 +48,16 @@ function Publisher:start()
     return true
 end
 
-local function partial_message(rx_accum_message)
-    local result = { role = rx_accum_message.role or "assistant", content = rx_accum_message.content or "",
-        reasoning_content = rx_accum_message.reasoning_content, _partial = true }
+local function partial_message(accumulated_message)
+    local result = { role = accumulated_message.role or "assistant", content = accumulated_message.content or "",
+        reasoning_content = accumulated_message.reasoning_content, _partial = true }
     -- NO FUCKING IDEA WHAT THE FUCK THIS IS DOING.. there is no FUCKING last_sse here
     --  sorrry you cannot accumuluate without it...
     --  FIX THIS FUCKING SHIT before you wire up stats via metadata... or is it already ready here?
-    --  where in the fuck did rx_accum_message come from ultimately?
-    log:error("is rx_accum_message, does it have metadata at some point? if so add that back without accumulating")
+    --  where in the fuck did accumulated_message come from ultimately?
+    log:error("is accumulated_message, does it have metadata at some point? if so add that back without accumulating")
     result.tool_calls = {}
-    for _, call in ipairs(rx_accum_message.tool_calls or {}) do
+    for _, call in ipairs(accumulated_message.tool_calls or {}) do
         result.tool_calls[#result.tool_calls + 1] = { id = call.id, type = call.type or "function",
             ["function"] = { name = (call["function"] or {}).name,
                 arguments = (call["function"] or {}).arguments or "" } }
@@ -78,10 +78,8 @@ function Publisher:send(client, full)
     end
     local messages = {}
     for index = prefix + 1, #trace.messages do messages[#messages + 1] = trace.messages[index] end
-    if self.request then
-        for _, rx_accum_message in ipairs(self.request.accumulated_model_response_messages or {}) do
-            messages[#messages + 1] = partial_message(rx_accum_message)
-        end
+    if self.request and self.request.curl_accum then
+        messages[#messages + 1] = partial_message(self.request.curl_accum)
     end
     local event = { version = 1, type = "snapshot", sequence = self.sequence,
         trace_path = vim.fn.stdpath("state") .. "/ask-openai/agents/" .. trace.start_time .. "-trace.json",

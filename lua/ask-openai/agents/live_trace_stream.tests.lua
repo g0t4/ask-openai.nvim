@@ -40,7 +40,7 @@ describe("live trace Unix socket publisher", function()
 
     it("streams partial messages and reconciles committed history without duplication", function()
         local trace = { start_time = 123, messages = { { role = "user", content = "hi" } } }
-        local request = { body = { model = "configured" }, accumulated_model_response_messages = {} }
+        local request = { body = { model = "configured" }, curl_accum = nil }
         publisher:begin_request(trace, request)
         local events = connect()
         local initial = wait_events(events, 1)
@@ -48,7 +48,7 @@ describe("live trace Unix socket publisher", function()
         assert.equals("hi", initial.messages[1].content)
         local rx = { role = "assistant", reasoning_content = "thinking", content = "partial [",
             tool_calls = { { id = "call", ["function"] = { name = "run_bash", arguments = '{"cmd":' } } } }
-        request.accumulated_model_response_messages[1] = rx
+        request.curl_accum = rx
         for _ = 1, 10 do publisher:changed(trace, "actual") end
         local partial = wait_events(events, 2)
         assert.equals(1, partial.replace_from)
@@ -81,11 +81,11 @@ describe("live trace Unix socket publisher", function()
 
     it("sends a full snapshot for a different trace and retains cancelled partial text", function()
         local trace = { start_time = 123, messages = {} }
-        publisher:begin_request(trace, { body = {}, accumulated_model_response_messages = {} })
+        publisher:begin_request(trace, { body = {}, curl_accum = nil })
         local events = connect()
         assert.same({}, wait_events(events, 1).messages)
         local other = { start_time = 456, messages = { { role = "user", content = "other" } } }
-        publisher:begin_request(other, { body = {}, accumulated_model_response_messages = { { content = "stopped" } } })
+        publisher:begin_request(other, { body = {}, curl_accum = { content = "stopped" } })
         publisher:stop(other, "cancelled")
         local event = wait_events(events, 2)
         assert.equals(0, event.replace_from)

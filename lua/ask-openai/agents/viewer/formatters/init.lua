@@ -7,7 +7,7 @@ local generic = require("ask-openai.agents.viewer.formatters.generic")
 
 local M = {}
 
----@alias ToolCallFormatter fun(lines: LinesBuilder, tool_call: ToolCall, message: RxAccumulatedMessage): nil
+---@alias ToolCallFormatter fun(lines: LinesBuilder, tool_call: ToolCall, message: AccumulatedCompletion): nil
 
 ---@type table<string, ToolCallFormatter>
 local formatters_by_function_name = {

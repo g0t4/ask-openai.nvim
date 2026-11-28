@@ -122,24 +122,24 @@ function TxChatMessage:assistant(content)
     return TxChatMessage:new(TX_MESSAGE_ROLES.ASSISTANT, content) --[[@as OpenAIChatCompletion_Assistant_TxChatMessage]]
 end
 
----@param rx_message RxAccumulatedMessage
+---@param accumulated_message AccumulatedCompletion
 ---@return OpenAIChatCompletion_Assistant_TxChatMessage
-function TxChatMessage:from_assistant_rx_message(rx_message)
+function TxChatMessage:from_assistant_accumulated_message(accumulated_message)
     -- docs: https://platform.openai.com/docs/api-reference/chat/create#chat_create-messages-assistant_message
     -- * content, role, name, tool_calls ...  also: refusal, audio (not using these)
     --   NO mention of sending thinking back! so, no OpenAI compat name for that!
 
-    -- Safety net: default role to "assistant" if rx_message.role is missing
-    local role = rx_message.role or "assistant"
-    local tx_message = TxChatMessage:new(role, rx_message.content) --[[@as Ask_OpenAIChatCompletion_Assistant_TxChatMessage]]
+    -- Safety net: default role to "assistant" if accumulated_message.role is missing
+    local role = accumulated_message.role or "assistant"
+    local tx_message = TxChatMessage:new(role, accumulated_message.content) --[[@as Ask_OpenAIChatCompletion_Assistant_TxChatMessage]]
 
     -- save accumulated metadata (long term use AccumulatedCompletion)
-    tx_message.metadata = rx_message.metadata
+    tx_message.metadata = accumulated_message.metadata
     log:info("tx_message.metadata", tx_message.metadata)
 
     -- TODO! 2026-11-27 either remove this or add it to the projection logic above, it has no business here:
     -- FYI qwen3-8b's template exploded after tool call w/ reasoning_content included: (smth about lstrip).. if I comment out next line, then it works fine (tool calls and all):
-    tx_message.reasoning_content = rx_message.reasoning_content
+    tx_message.reasoning_content = accumulated_message.reasoning_content
     -- FYI llama-server populates message.thinking via message.reasoning_content (for gptoss):
     --   https://github.com/ggml-org/llama.cpp/blob/0de8878c9/common/chat.cpp#L1813-L1817
     -- TODO! 2026-11-27 three things to think about:
@@ -148,9 +148,9 @@ function TxChatMessage:from_assistant_rx_message(rx_message)
     --   - what you send on next turn (next completion) - i.e. drop fields? like metadata/reasoning?
 
     --- * map tool calls
-    if rx_message.tool_calls then
+    if accumulated_message.tool_calls then
         tx_message.tool_calls = {} -- only set if assisant type message
-        for _, call_request in ipairs(rx_message.tool_calls) do
+        for _, call_request in ipairs(accumulated_message.tool_calls) do
             -- FYI embed function here so no confusion about what is using it
             -- only clone needed fields
             -- * function.arguments, function.name, id, type docs: https://platform.openai.com/docs/api-reference/chat/create#chat_create-messages-assistant_message-tool_calls

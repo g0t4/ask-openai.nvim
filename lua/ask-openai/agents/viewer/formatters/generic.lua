@@ -24,7 +24,7 @@ local function code(content, language)
 end
 
 ---@param args string
----@param message RxAccumulatedMessage
+---@param message AccumulatedCompletion
 ---@return string text -- note, not lines
 local function handle_apply_patch_args(args, message)
     if message:is_done_streaming() then
