@@ -173,9 +173,6 @@ end
 ---@param frontend StreamingFrontend
 ---@param messages_snapshot? table[]
 function M.save_chat_trace(request, frontend, accumulated_completion)
-    local vars = { request = request, frontend = frontend, accumulated_completion = accumulated_completion }
-    log:info("save_chat_trace log_chat_completion_sse", vars)
-
     -- TODO jsonl records:
     -- TODO add turn start/end records
     -- TODO add record w/ type=request_body per turn (see what I did in save_raw_prompt for ideas
@@ -184,6 +181,9 @@ function M.save_chat_trace(request, frontend, accumulated_completion)
     local path = path_for(request, frontend)
     local messages_snapshot = tables.shallow_copy(request.body.messages or {})
     table.insert(messages_snapshot, accumulated_completion)
+
+    local vars = { request = request, frontend = frontend, accumulated_completion = accumulated_completion }
+    log:info("save_chat_trace log_chat_completion_sse", vars)
 
     local file = io.open(path, "w")
     if file then
