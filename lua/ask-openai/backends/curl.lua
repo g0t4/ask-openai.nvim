@@ -368,6 +368,7 @@ function Curl.on_one_data_value(data_value, frontend, request)
 
         -- TODO! 2026-11-28 use AccumulatedCompletion for timings across backends (not just llama-server)
         if sse_parsed.timings then
+            -- TODO when you get accumulation up here in curl backend then you can call this on metadata.done
             frontend.on_sse_llama_server_timings(sse_wrapped)
         end
     else
