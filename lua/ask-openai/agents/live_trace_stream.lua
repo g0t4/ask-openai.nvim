@@ -1,7 +1,10 @@
+local log = require("devtools.logs.logger").universal()
+
 -- Local, one-way trace subscription. The agent never waits for a viewer.
 local uv = vim.uv or vim.loop
 local M = {}
 local Publisher = {}
+
 Publisher.__index = Publisher
 
 local function now()
@@ -45,15 +48,16 @@ function Publisher:start()
     return true
 end
 
-local function partial_message(message)
-    local result = { role = message.role or "assistant", content = message.content or "",
-        reasoning_content = message.reasoning_content, _partial = true }
-    local metadata = require("ask-openai.backends.response_metadata")
-    local SSEWrapped = require("ask-openai.backends.sse_wrapped")
-    local sse_wrapped = SSEWrapped.new(message.last_sse or {})
-    metadata.accumulate_metadata(sse_wrapped, result)
+local function partial_message(rx_accum_message)
+    local result = { role = rx_accum_message.role or "assistant", content = rx_accum_message.content or "",
+        reasoning_content = rx_accum_message.reasoning_content, _partial = true }
+    -- NO FUCKING IDEA WHAT THE FUCK THIS IS DOING.. there is no FUCKING last_sse here
+    --  sorrry you cannot accumuluate without it...
+    --  FIX THIS FUCKING SHIT before you wire up stats via metadata... or is it already ready here?
+    --  where in the fuck did rx_accum_message come from ultimately?
+    log:error("is rx_accum_message, does it have metadata at some point? if so add that back without accumulating")
     result.tool_calls = {}
-    for _, call in ipairs(message.tool_calls or {}) do
+    for _, call in ipairs(rx_accum_message.tool_calls or {}) do
         result.tool_calls[#result.tool_calls + 1] = { id = call.id, type = call.type or "function",
             ["function"] = { name = (call["function"] or {}).name,
                 arguments = (call["function"] or {}).arguments or "" } }
@@ -75,8 +79,8 @@ function Publisher:send(client, full)
     local messages = {}
     for index = prefix + 1, #trace.messages do messages[#messages + 1] = trace.messages[index] end
     if self.request then
-        for _, message in ipairs(self.request.accumulated_model_response_messages or {}) do
-            messages[#messages + 1] = partial_message(message)
+        for _, rx_accum_message in ipairs(self.request.accumulated_model_response_messages or {}) do
+            messages[#messages + 1] = partial_message(rx_accum_message)
         end
     end
     local event = { version = 1, type = "snapshot", sequence = self.sequence,
