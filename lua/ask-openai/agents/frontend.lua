@@ -863,6 +863,20 @@ function AgentsFrontend.on_parsed_data_sse(sse_wrapped)
     update_ui_chat_viewer(trace)
 end
 
+---@type OnAccumulatedCompletion
+function AgentsFrontend.on_accumulated_completion(accum, request)
+    -- FYI this is the final, fully-read accumulation from the curl backend
+    -- (accumulated onto request.curl_accum). Not yet used for RxAccumulatedMessage yet:
+    --   it lacks per-choice indexing and tool_calls accumulation (see gaps in this file).
+    log:info("AgentsFrontend.on_accumulated_completion", {
+        content = accum.content,
+        reasoning_content = accum.reasoning_content,
+        role = accum.role,
+        finish_reason = accum.finish_reason,
+        metadata = accum.metadata,
+    })
+end
+
 ---@type OnCurlExitedSuccessfully
 function AgentsFrontend.on_curl_exited_successfully()
     vim.schedule(function()
