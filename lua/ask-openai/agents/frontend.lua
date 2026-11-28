@@ -711,17 +711,20 @@ function AgentsFrontend.accumulate_this_sse(sse_wrapped, request)
     -- rebuilds message as if sent `stream: false`
     -- for message history / follow up
 
+    -- TODO! 2026-11-28 now the goal is to remove the need to do this here and also run accumulator in completion_logger! should be doable in ONE spot only! push upstream to curl backend
+
     -- * choice independent accumulations:
-    -- * timings are often not tied to the completion object (might be correlated but lets not talk about that yet)
+    -- * timings are often not tied to the chioce (completion) object
     --   PRN if I need it, extract and use index from sglang's timings.choices which correlate to choices using timings.choices[].index
     --   FOR now apply timing to every choice (b/c only ever one)
     --   just stick a copy on every choice's accumulated message
     --   FYI timings always come after choices by nature of timing choices :)
     --   FYI if you needed to capture something before any choices data... you'd have to do that different then cuz there wouldn't yet be any accumulated messages
     --   in that case it'd be best to store that indepoendent of choices (IOTW not on accumulated_model_response_messages objects)
-    -- TODO move this out of no_choices!
     for _, m in ipairs(request.accumulated_model_response_messages) do
-        -- TODO! 2026-11-27 get a real `AccumulatedCompletion.done` boolean that is agnostic of backend
+        if #request.accumulated_model_response_messages ~= 1 then
+            log:warn(ansi.yellow("more than one choices (completions) in a single request, OR no choices... that's not expected... timing will be fucked up, so make sure you look into it"))
+        end
         local response_metadata = require("ask-openai.backends.response_metadata")
         response_metadata.accumulate_metadata(sse_wrapped, m)
     end
