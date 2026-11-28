@@ -32,6 +32,11 @@ function SSEWrapped:first_choice()
     return self.sse_parsed.choices[1]
 end
 
+---@return LlamaServerChatCompletionSSE_Choice[]
+function SSEWrapped:all_choices()
+    return self.sse_parsed.choices or {}
+end
+
 ---@return boolean
 function SSEWrapped:no_choices()
     return not self:has_choice()
