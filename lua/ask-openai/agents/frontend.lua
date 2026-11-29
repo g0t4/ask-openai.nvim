@@ -726,31 +726,34 @@ end
 ---@type OnCurlExitedSuccessfully
 function AgentsFrontend.on_curl_exited_successfully()
     vim.schedule(function()
-        -- FYI primary interaction (seam) between AccumulatedCompletion and TxChatMessage (for assistant messages)
-        local trace = AgentsFrontend.trace -- FYI could pass trace from backend that calls on_curl_exited_successfully()
+        local trace = AgentsFrontend.trace
         local request = trace.last_request
 
-        -- config_model selects params; actual_model is response metadata, so
-        -- their names need not match (an endpoint may serve a different model).
+        -- *** agent communication flow
+        -- trace.messages => sent with future requests, hence TxChatMessage
+        -- request.curl_accum is simply to denormalize responses from SSEs, hence AccumulatedCompletion
+        -- first user request
+        --   => build initial trace.messages
+        --     => start with role=system or role=developer message
+        --     => add one or more role=user messages
+        --   => sends trace.messages + request parameters and tool definitions
+        --   => backend streams SSEs for assistant response
+        --     => SSEs combined into AccumulatedCompletion
+        --     => AccumulatedCompletion transformed => into TxChatMessage (role=assistant) -- * (BELOW CODE IS HERE)
+        --     => TxChatMessage appended to trace.messages
+        --   => execute tool calls
+        --     => capture results
+        --     => build role=tool message(s) - one per tool call
+        --     => append tool messages to trace.messages
+        --   => follow up with tool results to the agent
+        --     => entails sending trace.messages (TxChatMessage) with the accumulated assistant message + tool call result messages
+        --     => repeat until agent responds with no more tool calls (that ends the `turn`)
+        --   => (optional) later the user can prompt with a new user message to start a new `turn`
 
-        -- *** request.curl_accum IS NOT trace.messages
-        --    trace.messages => sent with future requests, hence TxChatMessage
-        --    request.curl_accum is simply to denormalize responses from SSEs, hence AccumulatedCompletion
-        --    request => SSEs => AccumulatedCompletion => toolcalls/followup => trace.messages (TxChatMessage) => next request => ...
-
-        -- add assistant response message to chat history (TxChatMessage)
-        --   (must come before tool result messages)
+        -- * AccumulatedCompletion => TxChatMessage (role=assistant)
         local accumulated_message = request.curl_accum
         local reached_final_message = false
         if accumulated_message then
-            log:info("AgentsFrontend.on_curl_exited_successfully", {
-                content = accumulated_message.content,
-                reasoning_content = accumulated_message.reasoning_content,
-                role = accumulated_message.role,
-                finish_reason = accumulated_message.finish_reason,
-                tool_calls = accumulated_message.tool_calls,
-                metadata = accumulated_message.metadata,
-            })
             for _, tool_call in ipairs(accumulated_message.tool_calls) do
                 tool_call:flag_invalid_arguments()
             end
