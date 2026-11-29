@@ -145,14 +145,14 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
         end
     end
 
-    log:info("AccumulatedCompletion.add_sse", {
-        content = self.content,
-        reasoning_content = self.reasoning_content,
-        role = self.role,
-        finish_reason = self.finish_reason,
-        tool_calls = self.tool_calls,
-        metadata = self.metadata,
-    })
+    -- log:info("AccumulatedCompletion.add_sse", {
+    --     content = self.content,
+    --     reasoning_content = self.reasoning_content,
+    --     role = self.role,
+    --     finish_reason = self.finish_reason,
+    --     tool_calls = self.tool_calls,
+    --     metadata = self.metadata,
+    -- })
 end
 
 ---@return boolean
