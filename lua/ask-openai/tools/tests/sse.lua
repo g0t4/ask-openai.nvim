@@ -12,9 +12,6 @@ local should = require("devtools.tests.should")
 
 describe("tool use SSE parsing in /v1/chat/completions", function()
     describe("streaming tool_calls parses all SSEs", function()
-        it("on_delta, thru on_chunk, reconstitutes messages (integration test) ", function()
-        end)
-
         local function call_on_delta(choices)
             local request = { curl_accum = nil }
 
