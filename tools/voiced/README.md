@@ -219,3 +219,15 @@ cannot stop private dictation. Disconnecting the owner finalizes and releases it
 that final transcript stays private. This is one microphone session at a time,
 not simultaneous independent recordings. Legacy start/stop, PTT, and broadcast
 behavior is unchanged when no private owner exists. Restart voiced after updating.
+
+### Continuous private pairing
+
+Clients that see `private_handsfree: 1` in the hello response can reserve
+the microphone with `pair_start`. Voice activity produces ordered final
+transcriptions across utterances and live text during longer phrases. Global
+PTT, wake and hands-free consumers receive none of these events. Send
+`pair_mute` before playback and `pair_arm` to resume or discard the current
+utterance. Each command returns a `pair_ack` with the command and state.
+Disconnect to release the lease. A client can also launch
+`python -m tools.voiced --private-fd FD` with a connected socket inherited
+from its parent. This process serves one client and exits on disconnect.

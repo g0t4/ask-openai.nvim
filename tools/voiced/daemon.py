@@ -16,6 +16,7 @@ import numpy as np
 
 from tools.voiced.config import SAMPLE_RATE, socket_path
 from tools.voiced.mic import Microphone
+from tools.voiced.pair import PairCapture
 from tools.voiced.ptt import PushToTalk
 from tools.voiced.transcriber import Transcriber
 from tools.voiced.vad import VoiceActivityDetector, VadConfig
@@ -41,13 +42,14 @@ class VoicedDaemon:
         wake_words: bool = False,
         vad_config: Optional[VadConfig] = None,
     ) -> None:
+        self._pair = None
         self._handsfree = handsfree
         self._wake_words = wake_words
         self._vad = VoiceActivityDetector(vad_config or VadConfig())
 
         self._mic = mic or Microphone(
             device=device,
-            on_samples=self._on_mic_samples if handsfree else None,
+            on_samples=self._on_mic_samples,
         )
         self._device = device
         self._transcriber = transcriber or Transcriber(model_path, n_threads=n_threads)
@@ -97,6 +99,18 @@ class VoicedDaemon:
         finally:
             await self._shutdown()
 
+    async def run_private(self, sock):
+        """Serve an inherited client socket without registering global PTT or IPC."""
+        self._loop = asyncio.get_running_loop()
+        reader, writer = await asyncio.open_connection(sock=sock)
+        try:
+            self._mic.start()
+            await self._handle_client(reader, writer)
+        finally:
+            self._mic.stop()
+            writer.close()
+            await writer.wait_closed()
+
     async def start_server(self) -> None:
         """Start the Unix socket server (idempotent)."""
         if self._server is not None:
@@ -138,6 +152,11 @@ class VoicedDaemon:
 
     def _on_mic_samples(self, samples: np.ndarray) -> None:
         """Called from the audio callback thread for every mic chunk."""
+        pair = self._pair
+        if pair is not None:
+            if self._loop and not pair.muted:
+                self._loop.call_soon_threadsafe(pair.feed, samples, pair.epoch)
+            return
         if (
             not self._handsfree
             or self._loop is None
@@ -155,7 +174,7 @@ class VoicedDaemon:
     # ------------------------------------------------------------- listening
 
     async def start_listening(self) -> None:
-        if self._listening or self._finishing:
+        if self._pair or self._listening or self._finishing:
             return
         self._listening = True
         # Pause the wake listener while actively listening so it doesn't
@@ -234,7 +253,12 @@ class VoicedDaemon:
         except asyncio.CancelledError:
             pass
         finally:
-            if self._dictation_owner is writer:
+            if self._pair and self._dictation_owner is writer:
+                await self._pair.close()
+                self._pair = self._dictation_owner = None
+                if self._wake_listener:
+                    await self._wake_listener.start()
+            elif self._dictation_owner is writer:
                 await self.stop_listening(owner=writer)
             self._clients.discard(writer)
             writer.close()
@@ -255,7 +279,23 @@ class VoicedDaemon:
 
         command_type = command.get("type")
         if command_type == "hello":
-            await self._send(writer, {"type": "hello", "private_dictation": 1})
+            await self._send(writer, {"type": "hello", "private_dictation": 1, "private_handsfree": 1})
+        elif command_type == "pair_start":
+            if self._dictation_owner or self._listening or self._finishing:
+                await self._send(writer, {"type": "error", "message": "Microphone is busy"})
+                return
+            self._dictation_owner = writer
+            self._pair = PairCapture(
+                self._run_transcribe, lambda event: self._send(writer, event),
+                self._step_seconds, self._max_length_samples,
+            )
+            if self._wake_listener:
+                await self._wake_listener.stop()
+                self._mic.enable_capture(False)
+            await self._pair.control(command_type)
+        elif command_type in {"pair_arm", "pair_mute"}:
+            if self._pair and self._dictation_owner is writer:
+                await self._pair.control(command_type)
         elif command_type == "dictation_start":
             if self._listening or self._finishing or self._dictation_owner is not None:
                 await self._send(

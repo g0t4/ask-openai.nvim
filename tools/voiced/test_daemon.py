@@ -213,3 +213,49 @@ async def test_private_transcription_failure_releases_microphone():
         writer.close()
         await writer.wait_closed()
         await daemon._shutdown()
+
+
+@pytest.mark.asyncio
+async def test_pair_continuous_private_routing_mute_and_discard():
+    daemon = VoicedDaemon(model_path="unused", step_ms=60, mic=FakeMic(),
+                          transcriber=FakeTranscriber())
+    daemon._loop = asyncio.get_running_loop()
+    await daemon.start_server()
+    reader, writer = await asyncio.open_unix_connection(str(socket_path()))
+    other, observer = await asyncio.open_unix_connection(str(socket_path()))
+
+    async def command(kind):
+        writer.write((json.dumps({"type": kind}) + "\n").encode())
+        await writer.drain()
+        await _read_until(reader, lambda e: e.get("command") == kind)
+
+    def feed():
+        # Deliberately use callback blocks shorter than a VAD frame.
+        for level, blocks in [(0.1, 24), (0, 120)]:
+            for _ in range(blocks):
+                daemon._on_mic_samples(np.full(120, level, dtype=np.float32))
+
+    try:
+        await command("pair_start")
+        for _ in range(2):
+            feed()
+            await _read_until(reader, lambda e: e.get("final"))
+            await _read_until(reader, lambda e: e.get("state") == "armed")
+        daemon._on_mic_samples(np.full(4800, 0.1, dtype=np.float32))
+        await _read_until(reader, lambda e: e.get("state") == "listening")
+        await command("pair_arm")  # discard and immediately listen again
+        await command("pair_mute")
+        feed()
+        await asyncio.sleep(0)
+        await command("pair_arm")
+        writer.write(b'{"type":"ping"}\n')
+        assert json.loads(await reader.readline()) == {"type": "pong"}
+        observer.write(b'{"type":"start"}\n{"type":"ping"}\n')
+        assert json.loads(await other.readline()) == {"type": "pong"}
+        assert not daemon._listening
+    finally:
+        writer.close()
+        observer.close()
+        await writer.wait_closed()
+        await observer.wait_closed()
+        await daemon._shutdown()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import socket
 
 from tools.voiced.config import DEFAULT_MODEL_PATH
 from tools.voiced.daemon import VoicedDaemon
@@ -53,6 +54,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="enable wake-word activation: say 'clanker, clanker' to start and 'over'/'out' to stop",
     )
+    parser.add_argument("--private-fd", type=int, help="serve only this connected client, then exit")
     return parser.parse_args()
 
 
@@ -67,7 +69,10 @@ def main() -> None:
         handsfree=args.handsfree,
         wake_words=args.wake_words,
     )
-    asyncio.run(daemon.run())
+    if args.private_fd is None:
+        asyncio.run(daemon.run())
+    else:
+        asyncio.run(daemon.run_private(socket.socket(fileno=args.private_fd)))
 
 
 if __name__ == "__main__":
