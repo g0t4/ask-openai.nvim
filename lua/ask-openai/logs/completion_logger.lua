@@ -3,8 +3,6 @@ local json = require("dkjson")
 local tables = require("ask-openai.helpers.tables")
 local ansi = require("devtools.ansi")
 
-local AccumulatedCompletion = require("ask-openai.backends.accumulated_completion")
-
 local M = {}
 
 ---@param request CurlRequest|CurlRequestForTrace
@@ -123,14 +121,7 @@ end
 function M.log_sse_to_request(sse_wrapped, request, frontend)
     -- * accumulation already happened upstream (curl backend); consume it here
     local accumulated_completion = request.curl_accum
-    if accumulated_completion == nil then
-        -- non-curl callers (tests, others): accumulate here
-        accumulated_completion = AccumulatedCompletion.new()
-        request.curl_accum = accumulated_completion
-    end
-    if accumulated_completion._last_added_sse ~= sse_wrapped then
-        accumulated_completion:add_sse(sse_wrapped)
-    end
+    assert(accumulated_completion ~= nil, "completion_logger.log_sse_to_request: request.curl_accum must exist (accumulate via AccumulatedCompletion in the backend before calling)")
 
     if accumulated_completion.metadata.done == nil then
         return

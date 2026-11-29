@@ -23,6 +23,7 @@
 
 local log = require("devtools.logs.logger").universal()
 local SSEWrapped = require("ask-openai.backends.sse_wrapped")
+local AccumulatedCompletion = require("ask-openai.backends.accumulated_completion")
 local completion_logger = require("ask-openai.logs.completion_logger")
 
 ---@class PredictionsFakeModelServer
@@ -289,6 +290,11 @@ local function deliver_next_chunk()
     end
 
     local sse_wrapped = SSEWrapped.new(chunk)
+    -- * accumulate the full completion message (mirror the real curl path)
+    local accum = active_request.curl_accum or AccumulatedCompletion.new()
+    active_request.curl_accum = accum
+    accum:add_sse(sse_wrapped)
+
     -- * feed the SSE chunk through the frontend
     if active_frontend.on_parsed_data_sse then
         active_frontend.on_parsed_data_sse(sse_wrapped)

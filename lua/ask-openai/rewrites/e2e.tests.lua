@@ -116,7 +116,11 @@ describe("E2E - AskRewrite", function()
         local sse_wrapped = SSEWrapped.new(simulated_sse)
         rewrite_frontend.on_parsed_data_sse(sse_wrapped)
 
-        -- * Mirror the real curl path: log the SSE so the trace file is saved
+        -- * Mirror the real curl path: accumulate, then log the SSE so the trace file is saved
+        local AccumulatedCompletion = require("ask-openai.backends.accumulated_completion")
+        local accum = AccumulatedCompletion.new()
+        accum:add_sse(sse_wrapped)
+        rewrite_frontend.last_request.curl_accum = accum
         local completion_logger = require("ask-openai.logs.completion_logger")
         completion_logger.log_sse_to_request(sse_wrapped, rewrite_frontend.last_request, rewrite_frontend)
 
