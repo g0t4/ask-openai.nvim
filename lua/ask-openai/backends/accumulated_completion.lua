@@ -112,12 +112,12 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
     response_metadata.accumulate_metadata(sse_wrapped, self)
 
     -- * raw completions (/v1/completions)
-    if sse.content ~= nil then
+    if detected_type == "raw" then
         self.content = (self.content or "") .. sse.content
     end
 
     -- * chat completions (/v1/chat/completions)
-    if type(sse.choices) == "table" then
+    if detected_type == "chat" then
         for _, choice in ipairs(sse.choices) do
             if type(choice) ~= "table" then
                 goto continue
