@@ -10,6 +10,7 @@ local log = require("devtools.logs.logger").universal()
 ---@field marks_ns_id integer
 ---@field type string
 ---@field tcp_handle uv.uv_tcp_t?
+---@field curl_accum AccumulatedCompletion|nil -- set lazily during SSE accumulation in Curl.on_one_data_value
 local CurlRequest = {}
 local request_counter = 1
 

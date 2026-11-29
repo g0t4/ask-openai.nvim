@@ -123,6 +123,7 @@ _G.CompletionsEndpoints = {
 ---@field on_curl_exited_successfully OnCurlExitedSuccessfully
 ---@field explain_error ExplainError
 ---@field trace? CurlRequestForTrace
+---@field trace? AgentTrace
 
 ---@param request CurlRequest|CurlRequestForTrace
 ---@param frontend StreamingFrontend
