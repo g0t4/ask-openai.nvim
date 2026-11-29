@@ -23,6 +23,8 @@ end
 function CurlRequestForTrace:any_outstanding_tool_calls()
     local accumulated = self.curl_accum
     if not accumulated then
+        -- TODO I don't think we can determine this before self.curl_accum.metadata.done (or a better top level signal actually)
+        -- TODO! move this any_outstanding_tool_calls() onto curl_accum!
         return false
     end
     return vim.iter(accumulated.tool_calls):any(function(tool_call)
