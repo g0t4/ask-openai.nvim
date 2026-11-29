@@ -6,7 +6,7 @@ M.FINISH_REASON = {
     STOP = "stop",
     TOOL_CALLS = "tool_calls",
     -- observed finish_reason values: "tool_calls", "stop", "length", null (not string, a literal null JSON value)
-    -- vim.NIL (still streaming) => b/c of JSON value of null (not string, but literal null in the JSON)
+    -- "null" which I map to `nil` with nil_ify (not vim.NIL)
 
     -- FYI find finish_reason observed values:
     --   grep --no-filename -o '"finish_reason":[^,}]*' **/* 2>/dev/null | sort | uniq
