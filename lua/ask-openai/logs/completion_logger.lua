@@ -44,10 +44,10 @@ end
 ---@param accumulated_completion AccumulatedCompletion
 ---@return table[] records
 local function build_chat_trace_records(request, frontend, accumulated_completion)
-    -- TODO jsonl records:
-    -- TODO add turn start/end records
-    -- TODO add record w/ type=request_body per turn (see what I did in build_raw_trace_records for ideas
-    -- TODO add record w/ type=tools at start of trace? and if ever changed
+    -- TODO! 2026-11-29 add turn start/end records
+    -- TODO! 2026-11-29 add record w/ type=request_body per turn (see what I did in build_raw_trace_records for ideas
+    -- TODO! 2026-11-29 add record w/ type=tools at start of trace? and if ever changed
+    -- TODO look into append instead of replace full file (especially once we have multi-turn where I don't currently track turns and would have to recompute that every time?
 
     local messages_snapshot = tables.shallow_copy(request.body.messages or {})
     table.insert(messages_snapshot, accumulated_completion)
