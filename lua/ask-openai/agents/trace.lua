@@ -9,9 +9,12 @@ local config = require("ask-openai.config")
 ---@class AgentTrace
 ---@field messages TxChatMessage[]
 ---@field params ChatParams
----@field last_request CurlRequestForTrace
+---@field last_request CurlRequest|nil
 ---@field base_url string
 ---@field summary string
+---@field already_sent boolean -- whether follow-up send for this request has been dispatched
+---@field cancelled boolean -- true when this request was interrupted/aborted; ignore its tool results
+---@field tool_cancel_fns fun()[] -- one cooperative-cancel fn per in-flight tool call (parallel tool calling)
 local AgentTrace = {}
 
 ---@param params ChatParams
@@ -24,6 +27,9 @@ function AgentTrace:new(params, base_url)
     self.params = params or {}
     -- if I want a history of requests I can build that separately
     self.last_request = nil
+    self.already_sent = false
+    self.cancelled = false
+    self.tool_cancel_fns = {}
     self.start_time = os.time() -- use as identifier for grouping and writing to disk
     if not base_url then
         error("missing base_url" .. tostring(base_url))
@@ -33,9 +39,12 @@ function AgentTrace:new(params, base_url)
     return self
 end
 
----@param request CurlRequestForTrace
+---@param request CurlRequest
 function AgentTrace:set_last_request(request)
     self.last_request = request
+    self.already_sent = false
+    self.cancelled = false
+    self.tool_cancel_fns = {}
     require("ask-openai.agents.live_trace_stream").begin_request(self, request)
 end
 

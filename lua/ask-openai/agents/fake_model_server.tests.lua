@@ -7,7 +7,7 @@ local only = require("devtools.tests.only")
 local it = function() end
 
 local fake = require("ask-openai.agents.fake_model_server")
-local CurlRequestForTrace = require("ask-openai.agents.curl_request_for_trace")
+local CurlRequest = require("ask-openai.backends.curl_request")
 local AgentTrace = require("ask-openai.agents.trace")
 
 --- Build a mock frontend that records received SSE chunks and completion state.
@@ -183,7 +183,7 @@ describe("FakeModelServer - spawn with synchronous delivery", function()
         local trace = create_trace()
         local frontend, received_chunks, state = create_mock_frontend(trace)
 
-        local request = CurlRequestForTrace:new({
+        local request = CurlRequest:new({
             body = { messages = {} },
             base_url = "http://localhost:8080",
             endpoint = _G.CompletionsEndpoints.v1_chat_completions,
@@ -205,7 +205,7 @@ describe("FakeModelServer - spawn with synchronous delivery", function()
         local trace = create_trace()
         local frontend, received_chunks, state = create_mock_frontend(trace)
 
-        local request = CurlRequestForTrace:new({
+        local request = CurlRequest:new({
             body = { messages = {} },
             base_url = "http://localhost:8080",
             endpoint = _G.CompletionsEndpoints.v1_chat_completions,
@@ -236,7 +236,7 @@ describe("FakeModelServer - spawn with synchronous delivery", function()
         local trace = create_trace()
         local frontend, received_chunks, state = create_mock_frontend(trace)
 
-        local request = CurlRequestForTrace:new({
+        local request = CurlRequest:new({
             body = { messages = {} },
             base_url = "http://localhost:8080",
             endpoint = _G.CompletionsEndpoints.v1_chat_completions,
@@ -269,7 +269,7 @@ describe("FakeModelServer - spawn with synchronous delivery", function()
         local trace = create_trace()
         local frontend = create_mock_frontend(trace)
 
-        local request = CurlRequestForTrace:new({
+        local request = CurlRequest:new({
             body = { messages = {} },
             base_url = "http://localhost:8080",
             endpoint = _G.CompletionsEndpoints.v1_chat_completions,
@@ -300,7 +300,7 @@ describe("FakeModelServer - spawn with synchronous delivery", function()
         local trace = create_trace()
         local frontend = create_mock_frontend(trace)
 
-        local request = CurlRequestForTrace:new({
+        local request = CurlRequest:new({
             body = { messages = {} },
             base_url = "http://localhost:8080",
             endpoint = _G.CompletionsEndpoints.v1_chat_completions,
@@ -339,7 +339,7 @@ describe("FakeModelServer - spawn with asynchronous delivery", function()
         local trace = create_trace()
         local frontend, received_chunks, state = create_mock_frontend(trace)
 
-        local request = CurlRequestForTrace:new({
+        local request = CurlRequest:new({
             body = { messages = {} },
             base_url = "http://localhost:8080",
             endpoint = _G.CompletionsEndpoints.v1_chat_completions,

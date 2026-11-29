@@ -122,10 +122,9 @@ _G.CompletionsEndpoints = {
 ---@field on_sse_llama_server_timings OnParsedSSE
 ---@field on_curl_exited_successfully OnCurlExitedSuccessfully
 ---@field explain_error ExplainError
----@field trace? CurlRequestForTrace
 ---@field trace? AgentTrace
 
----@param request CurlRequest|CurlRequestForTrace
+---@param request CurlRequest
 ---@param frontend StreamingFrontend
 function Curl.spawn(request, frontend)
     request.body.stream = true
@@ -338,7 +337,7 @@ end
 
 ---@param data_value string
 ---@param frontend StreamingFrontend
----@param request CurlRequest|CurlRequestForTrace
+---@param request CurlRequest
 function Curl.on_one_data_value(data_value, frontend, request)
     -- log:trace("data_value", data_value)
 

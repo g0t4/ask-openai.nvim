@@ -68,7 +68,7 @@ function M.call(parsed_args, callback)
         local ok, result = pcall(loaded_lua_fn, token)
         if token.cancel then
             -- keep in mind after interrupting agent they won't see the tool results anyways, so this is for logging only
-            -- * request was aborted; report it (frontend ignores the result anyway via request.cancelled)
+            -- * request was aborted; report it (frontend ignores the result anyway via trace.cancelled)
             callback(plumbing.create_tool_call_output_for_canceled("run_in_neovim was canceled after tool call started"))
             return
         end

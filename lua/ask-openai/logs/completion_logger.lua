@@ -5,7 +5,7 @@ local ansi = require("devtools.ansi")
 
 local M = {}
 
----@param request CurlRequest|CurlRequestForTrace
+---@param request CurlRequest
 ---@param frontend StreamingFrontend
 ---@return string save_dir
 ---@return string trace_id
@@ -39,7 +39,7 @@ local function encode_record(record)
     })
 end
 
----@param request CurlRequest|CurlRequestForTrace
+---@param request CurlRequest
 ---@param frontend StreamingFrontend
 ---@param accumulated_completion AccumulatedCompletion
 ---@return table[] records
@@ -69,7 +69,7 @@ local function build_chat_trace_records(request, frontend, accumulated_completio
     return records
 end
 
----@param request CurlRequest|CurlRequestForTrace
+---@param request CurlRequest
 ---@param frontend StreamingFrontend
 ---@param accumulated_completion AccumulatedCompletion
 ---@return table[] records
@@ -94,7 +94,7 @@ local function build_raw_trace_records(request, frontend, accumulated_completion
     }
 end
 
----@param request CurlRequest|CurlRequestForTrace
+---@param request CurlRequest
 ---@param frontend StreamingFrontend
 ---@param records table[]
 local function save_records(request, frontend, records)
@@ -115,7 +115,7 @@ local function save_records(request, frontend, records)
     end
 end
 
----@param request CurlRequest|CurlRequestForTrace
+---@param request CurlRequest
 ---@param frontend StreamingFrontend
 function M.log_sse_to_request(request, frontend)
     -- * accumulation already happened upstream (curl backend); consume it here

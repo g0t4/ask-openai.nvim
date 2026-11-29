@@ -26,7 +26,7 @@ local formatters = require("ask-openai.agents.viewer.formatters")
 local response_stats = require("ask-openai.agents.viewer.response_stats")
 local reasoning_format = require("ask-openai.agents.viewer.reasoning_format")
 local ToolCallOutput = require("ask-openai.agents.tools.tool_call_output")
-local CurlRequestForTrace = require("ask-openai.agents.curl_request_for_trace")
+local CurlRequest = require("ask-openai.backends.curl_request")
 local rag_instructions = require("ask-openai.frontends.prompts.rag_instructions")
 local plumbing = require("ask-openai.tools.plumbing")
 local inspect = require("devtools.inspect")
@@ -416,7 +416,7 @@ function AgentsFrontend.then_get_assistant_response(trace)
     -- * make the dedicated input box available so the user can type while the agent works.
     AgentsFrontend.ensure_user_input_window_is_open() -- TODO how about one surface to opn all the windows together? same with close?
 
-    local next_request = CurlRequestForTrace:new({
+    local next_request = CurlRequest:new({
         body = trace:next_curl_request_body(),
         base_url = trace.base_url,
         endpoint = CompletionsEndpoints.v1_chat_completions,
@@ -802,7 +802,7 @@ function AgentsFrontend.run_tools_and_send_results_back_to_the_model(trace)
             local function when_this_tool_is_done(tool_call_output)
                 -- * if this request was interrupted/aborted, ignore the stale tool result
                 --   entirely (don't add it to the trace, don't resume the agent)
-                if request.cancelled then
+                if trace.cancelled then
                     log:warn("request cancelled during tool call; ignoring tool result")
                     return
                 end
@@ -830,10 +830,10 @@ function AgentsFrontend.run_tools_and_send_results_back_to_the_model(trace)
                 -- Render the same flattened response content sent to the model.
                 update_ui_chat_viewer(trace)
 
-                if accumulated_message:any_outstanding_tool_calls() or request.already_sent then
+                if accumulated_message:any_outstanding_tool_calls() or trace.already_sent then
                     return
                 end
-                request.already_sent = true
+                trace.already_sent = true
 
                 -- Finish every tool reply before injecting user-role image inputs.
                 for _, message in ipairs(image_messages) do
@@ -944,23 +944,22 @@ function AgentsFrontend.run_tools_and_send_results_back_to_the_model(trace)
             -- * run the tool! collect its cooperative-cancel fn (parallel tool calling => multiple)
             local cancel_fn = tool_router.send_tool_call_router(tool_call, when_this_tool_is_done, on_tool_progress)
             if type(cancel_fn) == "function" then
-                request.tool_cancel_fns = request.tool_cancel_fns or {}
-                table.insert(request.tool_cancel_fns, cancel_fn)
+                table.insert(trace.tool_cancel_fns, cancel_fn)
             end
     end
 end
 
---- Cooperative-cancel all in-flight tool calls that belong to a request.
---- Each tool call registers a cancel fn on the request (multiple for parallel tool calling).
----@param request CurlRequestForTrace|nil
-function AgentsFrontend.cancel_in_flight_tools(request)
-    if not request or not request.tool_cancel_fns then
+--- Cooperative-cancel all in-flight tool calls that belong to a trace.
+--- Each tool call registers a cancel fn on the trace (multiple for parallel tool calling).
+---@param trace AgentTrace|nil
+function AgentsFrontend.cancel_in_flight_tools(trace)
+    if not trace or not trace.tool_cancel_fns then
         return
     end
-    for _, cancel_fn in ipairs(request.tool_cancel_fns) do
+    for _, cancel_fn in ipairs(trace.tool_cancel_fns) do
         pcall(cancel_fn)
     end
-    request.tool_cancel_fns = {}
+    trace.tool_cancel_fns = {}
 end
 
 function AgentsFrontend.abort_request()
@@ -973,7 +972,7 @@ function AgentsFrontend.abort_request()
 
     -- * mark THIS request cancelled so a finishing tool call won't resume the agent
     if trace.last_request then
-        trace.last_request.cancelled = true
+        trace.cancelled = true
     end
 
     -- * aborting discards any queued messages
@@ -983,8 +982,8 @@ function AgentsFrontend.abort_request()
         -- TODO add integration test with faked model responses and make sure cancel works with queued messages
     end
 
-    CurlRequestForTrace.terminate(trace.last_request)
-    AgentsFrontend.cancel_in_flight_tools(trace.last_request)
+    CurlRequest.terminate(trace.last_request)
+    AgentsFrontend.cancel_in_flight_tools(trace)
     if AgentsFrontend.chat_window._agent_is_running then
         -- TODO only "cancel" if agent is running? (i.e. why call rag_cancel (etc) if agent is done (or never started)
         AgentsFrontend.chat_window:mark_agent_running(false)
@@ -1034,9 +1033,9 @@ function AgentsFrontend.interrupt_agent()
     -- * stop the agent like cancel/escape does, marking THIS request cancelled so any
     --   still-running tool call's result is ignored (future requests are unaffected)
     if interrupted_request then
-        interrupted_request.cancelled = true
-        CurlRequestForTrace.terminate(interrupted_request)
-        AgentsFrontend.cancel_in_flight_tools(interrupted_request)
+        trace.cancelled = true
+        CurlRequest.terminate(interrupted_request)
+        AgentsFrontend.cancel_in_flight_tools(trace)
     end
     AgentsFrontend.chat_window:mark_agent_running(false)
     AgentsFrontend.chat_window:stop_spinner("Interrupted")

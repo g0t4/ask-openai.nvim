@@ -17,7 +17,7 @@
 
 local log = require("devtools.logs.logger").universal()
 local SSEWrapped = require("ask-openai.backends.sse_wrapped")
-local CurlRequestForTrace = require("ask-openai.agents.curl_request_for_trace")
+local CurlRequest = require("ask-openai.backends.curl_request")
 
 ---@class FakeModelServer
 local FakeModelServer = {}
@@ -43,10 +43,10 @@ local async_delivery = true
 ---@type string -- model name used in SSE chunks (can be set to match configured model)
 local model_name = "fake-model"
 
----@type fun(request: CurlRequestForTrace)|nil -- hook called before chunks are delivered
+---@type fun(request: CurlRequest)|nil -- hook called before chunks are delivered
 local on_request_started = nil
 
----@type fun(request: CurlRequestForTrace)|nil -- hook called after all chunks are delivered
+---@type fun(request: CurlRequest)|nil -- hook called after all chunks are delivered
 local on_request_completed = nil
 
 ---@type integer -- current chunk index (for async delivery)
@@ -55,7 +55,7 @@ local current_chunk_index = 0
 ---@type uv_timer_t|nil -- timer handle for async delivery
 local delivery_timer = nil
 
----@type CurlRequestForTrace|nil -- request currently being delivered
+---@type CurlRequest|nil -- request currently being delivered
 local active_request = nil
 
 ---@type table|nil -- the frontend receiving the fake SSEs
@@ -229,13 +229,13 @@ function FakeModelServer.set_model_name(name)
 end
 
 --- Set a hook called when a request starts.
----@param hook fun(request: CurlRequestForTrace)|nil
+---@param hook fun(request: CurlRequest)|nil
 function FakeModelServer.set_on_request_started(hook)
     on_request_started = hook
 end
 
 --- Set a hook called when a request completes.
----@param hook fun(request: CurlRequestForTrace)|nil
+---@param hook fun(request: CurlRequest)|nil
 function FakeModelServer.set_on_request_completed(hook)
     on_request_completed = hook
 end
@@ -317,10 +317,10 @@ local function deliver_next_chunk()
     end
 end
 
---- The `spawn` replacement. Creates a CurlRequestForTrace from the same
+--- The `spawn` replacement. Creates a CurlRequest from the same
 --- params the real `curl.spawn` would receive, then feeds scripted chunks
 --- through the frontend.
----@param request CurlRequestForTrace
+---@param request CurlRequest
 ---@param frontend StreamingFrontend
 function FakeModelServer.spawn(request, frontend)
     request_count = request_count + 1
