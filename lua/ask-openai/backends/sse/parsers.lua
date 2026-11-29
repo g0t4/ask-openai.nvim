@@ -1,5 +1,4 @@
 local log = require("devtools.logs.logger"):universal()
-local values = require("ask-openai.helpers.values")
 local response_metadata = require("ask-openai.backends.response_metadata")
 local SSEWrapped = require("ask-openai.backends.sse_wrapped")
 local SSEDeltaWrapped = require("ask-openai.backends.sse_delta_wrapped") -- TODO! 2026-11-28 move getting the delta sse_delta_wrapped to the sse_wrapped instance and remove the need for this wrapped type here
@@ -170,7 +169,7 @@ function parse_sse_llamacpp_completions(sse_wrapped)
     -- Going forward, use /completions for RAW only
     -- use /v1/chat/completions for any chat template conversations
     return {
-        content           = values.empty_for_nil(sse.content),
+        content           = sse.content or "",
         done              = sse.stop == true, -- ensure always a boolean even if stop were nil
 
         -- already nil_ified by the SSEWrapped ctor
