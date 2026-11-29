@@ -37,10 +37,10 @@ describe("raw backend metadata statistics display", function()
 
     it("shows usage without metrics and tolerates null and missing fields", function()
         local metadata = { usage = { prompt_tokens = 100, completion_tokens = 20,
-            prompt_tokens_details = vim.NIL, completion_tokens_details = vim.NIL }, metrics = vim.NIL }
+            prompt_tokens_details = nil, completion_tokens_details = nil }, metrics = nil }
         assert.equals("in (includes cached): 100 | out: 20", table.concat(stats.format(metadata), "\n"))
         assert.equals(120, stats.total_tokens(metadata))
-        assert.same({}, stats.format({ usage = vim.NIL, metrics = { time_to_first_token_ms = vim.NIL } }))
+        assert.same({}, stats.format({ usage = nil, metrics = { time_to_first_token_ms = nil } }))
         assert.is_nil(stats.total_tokens({}))
     end)
     it("nests output details and hides zero or rounded-zero queue and reasoning", function()
