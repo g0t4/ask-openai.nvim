@@ -1,4 +1,5 @@
 local log = require("devtools.logs.logger").universal()
+local ansi = require("devtools.ansi")
 local response_metadata = require("ask-openai.backends.response_metadata")
 local SSEDeltaWrapped = require("ask-openai.backends.sse_delta_wrapped")
 local ToolCall = require("ask-openai.agents.tools.tool_call")
@@ -102,7 +103,8 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
         if self.completion_type == nil then
             self.completion_type = detected_type
         elseif self.completion_type ~= detected_type then
-            log:warn("AccumulatedCompletion.add_sse: mixed completion types (" .. self.completion_type .. " then " .. detected_type .. "); this should not happen", vim.inspect(sse))
+            local label = "AccumulatedCompletion.add_sse: mixed completion types (" .. self.completion_type .. " then " .. detected_type .. "); this should not happen"
+            log:error(ansi.white_on_red(label), vim.inspect(sse))
         end
     end
 
