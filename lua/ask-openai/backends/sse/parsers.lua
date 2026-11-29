@@ -140,7 +140,6 @@ function parse_sse_v1_chat_completions(sse_wrapped)
 
         reasoning_content = SSEDeltaWrapped.new(delta):reasoning() or "",
 
-        -- FYI finish_reason is vim.NIL until it is set (end of completion)
         finish_reason = finish_reason,
         done = sse_wrapped:is_finished(),
 

@@ -112,7 +112,7 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
     response_metadata.accumulate_metadata(sse_wrapped, self)
 
     -- * raw completions (/v1/completions)
-    if sse.content ~= nil and sse.content ~= vim.NIL then
+    if sse.content ~= nil then
         self.content = (self.content or "") .. sse.content
     end
 
