@@ -24,7 +24,6 @@ _G.CompletionsEndpoints = {
 ---@alias OnParsedSSE fun(sse_wrapped: SSEWrapped)
 ---@alias ExplainError fun(text: string)
 ---@alias OnCurlExitedSuccessfully fun()
----@alias OnAccumulatedCompletion fun(accum: AccumulatedCompletion, request: CurlRequest|CurlRequestForTrace)
 
 ---@class LlamaServerTimings
 ---@field draft_n_accepted integer
@@ -122,7 +121,6 @@ _G.CompletionsEndpoints = {
 ---@field on_parsed_data_sse OnParsedSSE
 ---@field on_sse_llama_server_timings OnParsedSSE
 ---@field on_curl_exited_successfully OnCurlExitedSuccessfully
----@field on_accumulated_completion? OnAccumulatedCompletion
 ---@field explain_error ExplainError
 ---@field trace? CurlRequestForTrace
 
@@ -173,9 +171,6 @@ function Curl.spawn(request, frontend)
                 return
             end
 
-            if request.curl_accum and frontend.on_accumulated_completion then
-                frontend.on_accumulated_completion(request.curl_accum, request)
-            end
             frontend.on_curl_exited_successfully() -- TODO rename later on
         end
 
@@ -274,9 +269,6 @@ function Curl.spawn(request, frontend)
         if code == 0 then
             -- FYI this has to come after dregs which may have data used by exit handler!
             --  i.e. triggering tool_calls
-            if request.curl_accum and frontend.on_accumulated_completion then
-                frontend.on_accumulated_completion(request.curl_accum, request)
-            end
             frontend.on_curl_exited_successfully()
         end
 

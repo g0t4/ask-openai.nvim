@@ -723,21 +723,6 @@ function AgentsFrontend.on_parsed_data_sse(sse_wrapped)
     update_ui_chat_viewer(trace)
 end
 
----@type OnAccumulatedCompletion
-function AgentsFrontend.on_accumulated_completion(accum, request)
-    -- FYI this is the final, fully-read accumulation from the curl backend (request.curl_accum)
-    -- FYI this is the same accumulation consumed by the rest of this file (per-SSE updates
-    -- read request.curl_accum directly)
-    log:info("AgentsFrontend.on_accumulated_completion", {
-        content = accum.content,
-        reasoning_content = accum.reasoning_content,
-        role = accum.role,
-        finish_reason = accum.finish_reason,
-        tool_calls = accum.tool_calls,
-        metadata = accum.metadata,
-    })
-end
-
 ---@type OnCurlExitedSuccessfully
 function AgentsFrontend.on_curl_exited_successfully()
     vim.schedule(function()
@@ -758,6 +743,14 @@ function AgentsFrontend.on_curl_exited_successfully()
         local accumulated_message = request.curl_accum
         local reached_final_message = false
         if accumulated_message then
+            log:info("AgentsFrontend.on_curl_exited_successfully", {
+                content = accumulated_message.content,
+                reasoning_content = accumulated_message.reasoning_content,
+                role = accumulated_message.role,
+                finish_reason = accumulated_message.finish_reason,
+                tool_calls = accumulated_message.tool_calls,
+                metadata = accumulated_message.metadata,
+            })
             for _, tool_call in ipairs(accumulated_message.tool_calls) do
                 tool_call:flag_invalid_arguments()
             end
