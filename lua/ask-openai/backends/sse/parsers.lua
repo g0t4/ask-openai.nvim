@@ -131,7 +131,7 @@ function parse_sse_v1_chat_completions(sse_wrapped)
     local finish_reason = sse_wrapped:finish_reason()
 
     return {
-        -- content == vim.NIL => first response has `content: null` b/c it is setting the role to asssistant
+        -- content == nil => first response has `content: null` b/c it is setting the role to asssistant
         --   - likely due to roles/channels token(s) in harmony parser (among others)
         -- content == nil
         --   - 2+ SSEs are for reasoning and use reasoning_content until thinking is complete (these don't even set the content field, so it's nil in this case)
