@@ -89,7 +89,7 @@ end
 
 ---@param sse_wrapped SSEWrapped
 function AccumulatedCompletion:add_sse(sse_wrapped)
-    self._last_added_sse = sse_wrapped
+    -- PRN for troubleshooting we could track the list of SSEs
     local sse = sse_wrapped.sse_parsed
 
     -- * detect raw vs chat and warn if the SSEs disagree (should never happen)
