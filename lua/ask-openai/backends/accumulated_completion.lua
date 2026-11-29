@@ -28,21 +28,21 @@ local function accumulate_delta(delta, accumulated_completion)
         return
     end
 
-    if delta.role ~= nil and delta.role ~= vim.NIL then
+    if delta.role ~= nil then
         accumulated_completion.role = delta.role
     end
 
     local reasoning_content = SSEDeltaWrapped.new(delta):reasoning()
-    if reasoning_content ~= nil and reasoning_content ~= vim.NIL then
+    if reasoning_content ~= nil then
         accumulated_completion.reasoning_content = (accumulated_completion.reasoning_content or "") .. reasoning_content
     end
 
-    if delta.content ~= nil and delta.content ~= vim.NIL then
+    if delta.content ~= nil then
         accumulated_completion.content = (accumulated_completion.content or "") .. delta.content
     end
 
     local calls = delta.tool_calls
-    if calls == nil or calls == vim.NIL then
+    if calls == nil then
         return
     end
 
@@ -52,7 +52,7 @@ local function accumulate_delta(delta, accumulated_completion)
         end
 
         local call_index = call_delta.index
-        if call_index == nil or call_index == vim.NIL then
+        if call_index == nil then
             -- fall back to next available slot
             call_index = #accumulated_completion.tool_calls
         end
@@ -96,7 +96,7 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
     local detected_type = nil
     if type(sse.choices) == "table" then
         detected_type = "chat"
-    elseif sse.content ~= nil and sse.content ~= vim.NIL then
+    elseif sse.content ~= nil then
         detected_type = "raw"
     end
     if detected_type ~= nil then
@@ -126,7 +126,7 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
             self.content = self.content or ""
 
             local choice_index = choice.index
-            if choice_index ~= nil and choice_index ~= vim.NIL and choice_index ~= 0 then
+            if choice_index ~= nil and choice_index ~= 0 then
                 -- we assume one max choice (index == 0); anything else is a busted scenario
                 local message = "AccumulatedCompletion.add_sse bust: choice index " .. tostring(choice_index) .. " not supported (expected 0). This should not happen; please report."
                 log:error(message, vim.inspect(sse))
@@ -135,7 +135,7 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
 
             self.index = 0
 
-            if choice.finish_reason ~= nil and choice.finish_reason ~= vim.NIL then
+            if choice.finish_reason ~= nil then
                 self.finish_reason = choice.finish_reason
             end
 
