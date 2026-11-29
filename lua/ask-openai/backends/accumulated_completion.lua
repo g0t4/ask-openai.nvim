@@ -156,6 +156,14 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
 end
 
 ---@return boolean
+function AccumulatedCompletion:any_outstanding_tool_calls()
+    -- TODO I don't think we can determine this before self.metadata.done (or a better top level signal actually)
+    return vim.iter(self.tool_calls):any(function(tool_call)
+        return tool_call:is_outstanding()
+    end)
+end
+
+---@return boolean
 function AccumulatedCompletion:is_still_streaming()
     -- done means all timing records have been accumulated; finish_reason arrives first
     return self.metadata == nil or self.metadata.done == nil

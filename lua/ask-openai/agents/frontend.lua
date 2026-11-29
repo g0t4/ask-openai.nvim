@@ -830,7 +830,7 @@ function AgentsFrontend.run_tools_and_send_results_back_to_the_model(trace)
                 -- Render the same flattened response content sent to the model.
                 update_ui_chat_viewer(trace)
 
-                if request:any_outstanding_tool_calls() or request.already_sent then
+                if accumulated_message:any_outstanding_tool_calls() or request.already_sent then
                     return
                 end
                 request.already_sent = true
