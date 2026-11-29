@@ -23,7 +23,7 @@ function M.log_request_with(request, frontend)
     return save_dir, trace_id
 end
 
---- Encode a trace record to JSON, mapping vim.NIL to null.
+--- Encode a trace record to JSON
 ---@param record table
 local function encode_record(record)
     return json.encode(record, {

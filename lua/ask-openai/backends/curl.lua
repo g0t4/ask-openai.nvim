@@ -60,9 +60,9 @@ _G.CompletionsEndpoints = {
 
 ---@class LlamaServerChatCompletionSSE_Delta
 ---@field role? string -- IIRC set on first SSE
----@field content? string|vim.NIL
----@field reasoning_content? string|vim.NIL
----@field reasoning? string|vim.NIL -- vLLM field, normalized to reasoning_content internally
+---@field content? string
+---@field reasoning_content? string
+---@field reasoning? string -- vLLM field, normalized to reasoning_content internally
 ---@field index? integer
 ---@field __verbose? LlamaServerVerbose -- only chat completions has __verbose in my current testing
 
@@ -109,7 +109,7 @@ _G.CompletionsEndpoints = {
 ---@field error { code: integer, message: string, type: string } -- TODO are there any other fields?
 
 ---@class LlamaServerRawCompletionSSE : LlamaServerSSEBase
----@field content? string|vim.NIL
+---@field content? string
 ---@field id_slot integer
 ---@field index integer
 ---@field stop? boolean
