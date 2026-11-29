@@ -45,7 +45,7 @@ function M.get_endpoints()
     -- async is fine for name (for all my use cases thus far
     return {
         cmdline = {
-            base_url = gptoss_url,
+            base_url = inkling2_url,
         },
         [models.QWEN] = {
             base_url = qwen3_url,
