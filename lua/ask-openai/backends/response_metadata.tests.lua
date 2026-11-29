@@ -66,7 +66,7 @@ describe("usage-triggered trace logging", function()
             local SSEWrapped = require("ask-openai.backends.sse_wrapped")
             local sse_wrapped = SSEWrapped.new(sse)
             accum:add_sse(sse_wrapped)
-            logger.log_sse_to_request(sse_wrapped, request, {})
+            logger.log_sse_to_request(request, {})
         end
         emit({ choices = { { delta = { role = "assistant", reasoning = "first " } } } })
         emit({ choices = { { delta = { reasoning_content = nil, reasoning = "second" } } } })

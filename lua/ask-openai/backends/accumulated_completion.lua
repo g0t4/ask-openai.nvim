@@ -11,6 +11,7 @@ local ToolCall = require("ask-openai.agents.tools.tool_call")
 ---@field finish_reason? string
 ---@field tool_calls ToolCall[] -- empty if none
 ---@field metadata table
+---@field completion_type "raw"|"chat"|nil -- detected once an SSE carrying raw or chat payload arrives
 local AccumulatedCompletion = {}
 AccumulatedCompletion.__index = AccumulatedCompletion
 
@@ -89,6 +90,21 @@ end
 function AccumulatedCompletion:add_sse(sse_wrapped)
     self._last_added_sse = sse_wrapped
     local sse = sse_wrapped.sse_parsed
+
+    -- * detect raw vs chat and warn if the SSEs disagree (should never happen)
+    local detected_type = nil
+    if type(sse.choices) == "table" then
+        detected_type = "chat"
+    elseif sse.content ~= nil and sse.content ~= vim.NIL then
+        detected_type = "raw"
+    end
+    if detected_type ~= nil then
+        if self.completion_type == nil then
+            self.completion_type = detected_type
+        elseif self.completion_type ~= detected_type then
+            log:warn("AccumulatedCompletion.add_sse: mixed completion types (" .. self.completion_type .. " then " .. detected_type .. "); this should not happen", vim.inspect(sse))
+        end
+    end
 
     -- * metadata accumulation (shared with downstream)
     response_metadata.accumulate_metadata(sse_wrapped, self)

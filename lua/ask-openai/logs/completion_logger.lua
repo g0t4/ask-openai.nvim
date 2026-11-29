@@ -115,10 +115,9 @@ local function save_records(request, frontend, records)
     end
 end
 
----@param sse_wrapped SSEWrapped
 ---@param request CurlRequest|CurlRequestForTrace
 ---@param frontend StreamingFrontend
-function M.log_sse_to_request(sse_wrapped, request, frontend)
+function M.log_sse_to_request(request, frontend)
     -- * accumulation already happened upstream (curl backend); consume it here
     local accumulated_completion = request.curl_accum
     assert(accumulated_completion ~= nil, "completion_logger.log_sse_to_request: request.curl_accum must exist (accumulate via AccumulatedCompletion in the backend before calling)")
@@ -127,12 +126,12 @@ function M.log_sse_to_request(sse_wrapped, request, frontend)
         return
     end
 
-    local sse_parsed = sse_wrapped.sse_parsed
-    if sse_parsed.choices ~= nil then
+    local completion_type = accumulated_completion.completion_type
+    if completion_type == "chat" then
         vim.schedule(function()
             M.save_records(request, frontend, build_chat_trace_records(request, frontend, accumulated_completion))
         end)
-    elseif sse_parsed.content ~= nil then
+    elseif completion_type == "raw" then
         vim.schedule(function()
             M.save_records(request, frontend, build_raw_trace_records(request, frontend, accumulated_completion))
         end)

@@ -122,7 +122,7 @@ describe("E2E - AskRewrite", function()
         accum:add_sse(sse_wrapped)
         rewrite_frontend.last_request.curl_accum = accum
         local completion_logger = require("ask-openai.logs.completion_logger")
-        completion_logger.log_sse_to_request(sse_wrapped, rewrite_frontend.last_request, rewrite_frontend)
+        completion_logger.log_sse_to_request(rewrite_frontend.last_request, rewrite_frontend)
 
         -- * Verify: response was accumulated
         local response = rewrite_frontend.response
