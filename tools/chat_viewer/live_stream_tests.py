@@ -148,6 +148,7 @@ async def test_tui_prefers_live_over_same_trace_disk_and_recovers_after_disconne
 @pytest.mark.skipif(shutil.which('nvim') is None, reason='Neovim is required for the cross-language smoke test')
 async def test_real_neovim_socket_streams_into_textual(tmp_path):
     # macOS Unix socket paths have a small limit; pytest directories can exceed it.
+    # TODO fix this test after we moved from accumulated_model_response_messages to request.curl_accum (upstream accumulation handled by curl backend)
     import tempfile
     with tempfile.TemporaryDirectory(prefix='ask-live-', dir='/tmp') as directory:
         directory = Path(directory)
