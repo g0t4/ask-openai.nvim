@@ -1024,21 +1024,23 @@ def add_tool_result_gap(tree: TreeWrapper) -> None:
         tree.add_no_markup("")
 
 
-def mark_first_output_line(tree: TreeWrapper, start_index: int) -> None:
-    """Mark the first line of the tool output with a gutter marker (└).
+class ToolResultOutput(Padding):
+    """Render the result under the call with a marker in its first indent."""
 
-    Marks the boundary between the tool call (args) and its result, so the first
-    line of output reads as “the result of this tool”. The marker sits in the
-    indent gutter below the tool icon, left of the content, so it does not push
-    the first line to the right relative to the lines below it.
-    """
-    if start_index >= len(tree.children):
-        return
-    first = tree.children[start_index]
-    first._gutter_marker = MARKER_TOOL_OUTPUT
+    def __init__(self, output: TreeWrapper) -> None:
+        super().__init__(output, (0, 0, 0, 4))
 
-
-MARKER_TOOL_OUTPUT = "└"
+    def __rich_console__(self, console, options):
+        lines = console.render_lines(
+            self.renderable,
+            options.update(width=max(1, options.max_width - self.left), height=None),
+            pad=options.justify is not None,
+        )
+        marker = "+" if options.ascii_only else "└"
+        for index, line in enumerate(lines):
+            yield Segment(f"  {marker} " if index == 0 else " " * self.left)
+            yield from line
+            yield Segment.line()
 
 
 def build_tool_result_message(
@@ -1067,9 +1069,7 @@ def build_tool_result_message(
 
     # Merge the originating tool call into this result box (post-fact review):
     # render the request name + arguments above the result so each result is
-    # self-contained (matches the Clanker live display). The result content is
-    # nested under the tool call node so it indents beneath the args, aligning
-    # like the Clanker live tool panel.
+    # self-contained (matches the Clanker live display).
     content_root = root
     if request is not None and func_name:
         function = request.get("function") or {}
@@ -1078,35 +1078,23 @@ def build_tool_result_message(
             add_tool_call_request(func_name, arguments, root)
         else:
             add_tool_call_request(func_name, "{}", root)
-        # The tool call formatter appends the call node (title + args) to
-        # ``root``; nest the result content under that node so it indents
-        # beneath the args, matching the Clanker live tool panel.
+        # The formatter appends the call node (title + args) to root.
         if root.children:
             content_root = root.children[-1]
 
     # Consistent single-blank-line gap between the tool call (args) and the
     # result output, regardless of which formatter rendered the call.
     add_tool_result_gap(content_root)
-    result_start = len(content_root.children)
+    output = TreeWrapper.hidden_root() if content_root is not root else root
 
-    if func_name == "semantic_grep" and build_semantic_grep_result(content_root, content, request):
-        mark_first_output_line(content_root, result_start)
-        return root
+    rendered = func_name == "semantic_grep" and build_semantic_grep_result(output, content, request)
+    if not rendered and not build_mcp_tool_result(output, content):
+        if func_name != "inspect_video":
+            content_root.add("[yellow bold]⚠️ UNRECOGNIZED RESULT TYPE[/]")
+        output.add(_pretty_no_truncate(content))
 
-    if build_mcp_tool_result(content_root, content):
-        mark_first_output_line(content_root, result_start)
-        return root
-
-    allowed_generic = func_name in {
-        "inspect_video",  # slop_reel
-    }
-
-    if not allowed_generic:
-        # FYI this is just a warning to consider adding handlers for it
-        content_root.add("[yellow bold]⚠️ UNRECOGNIZED RESULT TYPE[/]")
-
-    content_root.add(_pretty_no_truncate(content))
-    mark_first_output_line(content_root, result_start)
+    if output is not root and output.children:
+        root.add(ToolResultOutput(output))
 
     return root
 
