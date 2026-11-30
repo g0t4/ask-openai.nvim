@@ -1024,6 +1024,23 @@ def add_tool_result_gap(tree: TreeWrapper) -> None:
         tree.add_no_markup("")
 
 
+def mark_first_output_line(tree: TreeWrapper, start_index: int) -> None:
+    """Mark the first line of the tool output with a gutter marker (└).
+
+    Marks the boundary between the tool call (args) and its result, so the first
+    line of output reads as “the result of this tool”. The marker sits in the
+    indent gutter below the tool icon, left of the content, so it does not push
+    the first line to the right relative to the lines below it.
+    """
+    if start_index >= len(tree.children):
+        return
+    first = tree.children[start_index]
+    first._gutter_marker = MARKER_TOOL_OUTPUT
+
+
+MARKER_TOOL_OUTPUT = "└"
+
+
 def build_tool_result_message(
     msg: TraceMessageDTO,
     color: str,
@@ -1070,11 +1087,14 @@ def build_tool_result_message(
     # Consistent single-blank-line gap between the tool call (args) and the
     # result output, regardless of which formatter rendered the call.
     add_tool_result_gap(content_root)
+    result_start = len(content_root.children)
 
     if func_name == "semantic_grep" and build_semantic_grep_result(content_root, content, request):
+        mark_first_output_line(content_root, result_start)
         return root
 
     if build_mcp_tool_result(content_root, content):
+        mark_first_output_line(content_root, result_start)
         return root
 
     allowed_generic = func_name in {
@@ -1086,6 +1106,7 @@ def build_tool_result_message(
         content_root.add("[yellow bold]⚠️ UNRECOGNIZED RESULT TYPE[/]")
 
     content_root.add(_pretty_no_truncate(content))
+    mark_first_output_line(content_root, result_start)
 
     return root
 
