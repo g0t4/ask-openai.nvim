@@ -14,6 +14,7 @@ from rich.syntax import Syntax
 from tools.chat_viewer.message_panel import construct_message_panel
 from wes.syntax import syntax as themed_syntax, markdown_tables
 from rich.panel import Panel
+from rich.padding import Padding
 from rich.pretty import Pretty
 from rich.text import Text
 from rich.table import Table
@@ -1023,6 +1024,16 @@ def build_tool_result_message(
 
     func_name = get_tool_call_name(request)
 
+    # Merge the originating tool call into this result box (post-fact review):
+    # render the request name + arguments above the result so each result is
+    # self-contained (matches the Clanker live display).
+    if request is not None and func_name:
+        function = request.get("function") or {}
+        arguments = function.get("arguments")
+        if arguments:
+            add_tool_call_request(func_name, arguments, root)
+            root.blank_line()
+
     if func_name == "semantic_grep" and build_semantic_grep_result(root, content, request):
         return root
 
@@ -1366,14 +1377,6 @@ def add_tool_call_request(func_name: str, arguments: str, tree: TreeWrapper):
     return _add_generic_tool(func_name, arguments, tree)
 
 
-def print_if_missing_keys(obj, name, tree: TreeWrapper):
-    if not any(obj.keys()):
-        return
-
-    child = tree.add(f"[red bold]MISSED KEYS on {name}:[/]") \
-            .add(_json(obj))
-
-
 def build_raw_completion_message(msg: TraceMessageDTO) -> TreeWrapper | None:
     """Print raw completion message (prompt or completion) verbatim."""
     raw_content = _extract_content(msg)
@@ -1446,25 +1449,12 @@ def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
         root.add(_markdown(insert_newlines(content)))
         root.blank_line()
 
-    requests = yank(msg.raw, "tool_calls", [])
-    if requests:
-        for call in requests:
-            call_id = yank(call, "id")
-            call_type = yank(call, "type")
-            if call_type != "function":
-                root.add(f"- UNHANDLED TYPE '{call_type}' on tool call id: '{call_id}'") \
-                    .add(_json(call))
-                continue
-
-            function = yank(call, "function")
-            # function = call.get("function", {}) # FYI use this to test missing keys (doesn't yank)
-            func_name = yank(function, "name")
-            arguments = yank(function, "arguments")
-
-            print_if_missing_keys(function, "function", root)
-            print_if_missing_keys(call, "call", root)
-
-            add_tool_call_request(func_name, arguments, root)
+    # Tool calls are rendered inside their merged result box (post-fact review),
+    # not here. So an assistant message that only made tool calls (no reasoning
+    # or content) collapses to nothing and the bubble is skipped.
+    has_content = bool(reasoning or content)
+    if not has_content:
+        return None
 
     return root
 
@@ -1518,8 +1508,16 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
     if root is None:
         return
 
-    align = "right" if is_model_input(role) else "left"
-    panel = construct_message_panel(title, color, root, align, _console=_console, full_width=full_width)
+    is_tool = role == "tool"
+    # Tool results are merged call+result boxes rendered borderless, left-aligned
+    # and indented a little to nest under the assistant bubble (Clanker style).
+    align = "right" if (is_model_input(role) and not is_tool) else "left"
+    panel = construct_message_panel(
+        title, color, root, align, _console=_console,
+        full_width=full_width, borderless=is_tool,
+    )
+    if is_tool:
+        panel = Padding(panel, (0, 0, 0, 4), expand=False)
     _console.print(panel)
     _console.print()  # blank line between messages
 
