@@ -1000,6 +1000,30 @@ def get_tool_call_name(request: dict[str, Any] | None) -> str | None:
     return function.get("name")
 
 
+def add_tool_result_gap(tree: TreeWrapper) -> None:
+    """Ensure exactly one blank line separates the tool call args from its result.
+
+    ``blank_line`` only inspects ``Text``/``str`` labels for a trailing newline;
+    the tool call formatters often attach a ``Syntax`` renderable whose code ends
+    in a newline (e.g. apply_patch). That already yields a trailing blank line, so
+    adding another would double the gap. This helper checks Syntax/Text/str and
+    only adds a blank line when the args do not already end on one.
+    """
+    if not tree.children:
+        tree.add_no_markup("")
+        return
+    last = tree.children[-1]
+    label = last.label
+    if isinstance(label, Text):
+        ends_newline = label.plain.endswith("\n")
+    elif isinstance(label, Syntax):
+        ends_newline = label.code.endswith("\n")
+    else:
+        ends_newline = isinstance(label, str) and label.endswith("\n")
+    if not ends_newline:
+        tree.add_no_markup("")
+
+
 def build_tool_result_message(
     msg: TraceMessageDTO,
     color: str,
@@ -1042,6 +1066,10 @@ def build_tool_result_message(
         # beneath the args, matching the Clanker live tool panel.
         if root.children:
             content_root = root.children[-1]
+
+    # Consistent single-blank-line gap between the tool call (args) and the
+    # result output, regardless of which formatter rendered the call.
+    add_tool_result_gap(content_root)
 
     if func_name == "semantic_grep" and build_semantic_grep_result(content_root, content, request):
         return root
