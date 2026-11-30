@@ -1500,9 +1500,9 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
     display_role = get_display_role(role)
     icon = role_icon(role)  # TODO! decide if keep icon or not
     if role == "tool":
-        # Merged call+result box: title is the turn number only so it doesn't
-        # repeat the tool call (shown inline) or label it as a "result".
-        title = f"{idx}"
+        # Merged call+result box: no header/number — the call name + args are
+        # shown inline and the result indents beneath them, Clanker style.
+        title = ""
     else:
         title = f"{idx}: {icon} {display_role}"
     if msg.output_json:
