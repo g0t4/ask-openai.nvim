@@ -1026,18 +1026,27 @@ def build_tool_result_message(
 
     # Merge the originating tool call into this result box (post-fact review):
     # render the request name + arguments above the result so each result is
-    # self-contained (matches the Clanker live display).
+    # self-contained (matches the Clanker live display). The result content is
+    # nested under the tool call node so it indents beneath the args, aligning
+    # like the Clanker live tool panel.
+    content_root = root
     if request is not None and func_name:
         function = request.get("function") or {}
         arguments = function.get("arguments")
         if arguments:
             add_tool_call_request(func_name, arguments, root)
-            root.blank_line()
+        else:
+            add_tool_call_request(func_name, "{}", root)
+        # The tool call formatter appends the call node (title + args) to
+        # ``root``; nest the result content under that node so it indents
+        # beneath the args, matching the Clanker live tool panel.
+        if root.children:
+            content_root = root.children[-1]
 
-    if func_name == "semantic_grep" and build_semantic_grep_result(root, content, request):
+    if func_name == "semantic_grep" and build_semantic_grep_result(content_root, content, request):
         return root
 
-    if build_mcp_tool_result(root, content):
+    if build_mcp_tool_result(content_root, content):
         return root
 
     allowed_generic = func_name in {
@@ -1046,9 +1055,9 @@ def build_tool_result_message(
 
     if not allowed_generic:
         # FYI this is just a warning to consider adding handlers for it
-        root.add("[yellow bold]⚠️ UNRECOGNIZED RESULT TYPE[/]")
+        content_root.add("[yellow bold]⚠️ UNRECOGNIZED RESULT TYPE[/]")
 
-    root.add(_pretty_no_truncate(content))
+    content_root.add(_pretty_no_truncate(content))
 
     return root
 
@@ -1490,7 +1499,12 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
     role = msg.role.lower()
     display_role = get_display_role(role)
     icon = role_icon(role)  # TODO! decide if keep icon or not
-    title = f"{idx}: {icon} {display_role}"
+    if role == "tool":
+        # Merged call+result box: title is the turn number only so it doesn't
+        # repeat the tool call (shown inline) or label it as a "result".
+        title = f"{idx}"
+    else:
+        title = f"{idx}: {icon} {display_role}"
     if msg.output_json:
         title = f"{title} (output.json)"
     color = role_color(role)
