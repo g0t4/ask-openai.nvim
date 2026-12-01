@@ -1,0 +1,12 @@
+*** Begin Patch
+*** Add File: hello.txt
++Hello, world!
+*** Update File: app.py
+@@
+ import sys
++from pathlib import Path
+@@
+ def greet():
+-    print("Hello, world!")
++    print(Path("hello.txt").read_text().strip())
+*** End Patch

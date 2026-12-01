@@ -1,0 +1,9 @@
+*** Begin Patch
+*** Add File: app.py
++import sys
++
++def greet():
++    print("Hello, world!")
++
++greet()
+*** End Patch
