@@ -46,13 +46,19 @@ end
 local function build_chat_trace_records(request, frontend, accumulated_completion)
     -- TODO! 2026-11-29 add turn start/end records
     -- TODO! 2026-11-29 add record w/ type=request_body per turn (see what I did in build_raw_trace_records for ideas
-    -- TODO! 2026-11-29 add record w/ type=tools at start of trace? and if ever changed
     -- TODO look into append instead of replace full file (especially once we have multi-turn where I don't currently track turns and would have to recompute that every time?
 
     local messages_snapshot = tables.shallow_copy(request.body.messages or {})
     table.insert(messages_snapshot, accumulated_completion)
 
     local records = {}
+    local tools = request.body.tools
+    if type(tools) == "table" and #tools > 0 then
+        table.insert(records, {
+            type = "tools",
+            tools = vim.deepcopy(tools),
+        })
+    end
     for _, message in ipairs(messages_snapshot) do
         -- clone so we can strip metadata from the message itself without
         -- mutating the accumulated_message object still held in-memory
