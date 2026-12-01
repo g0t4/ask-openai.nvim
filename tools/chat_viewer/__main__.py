@@ -1,5 +1,6 @@
 # PYTHON_ARGCOMPLETE_OK
 
+import atexit
 import json
 import difflib
 import os
@@ -12,7 +13,9 @@ from rich.console import Console, Group
 from rich.align import Align
 from rich.syntax import Syntax
 from tools.chat_viewer.message_panel import construct_message_panel
-from wes.syntax import syntax as themed_syntax, markdown_tables
+from wes.syntax import markdown_tables
+from wes.syntax.highlighting import highlight_source
+from wes.syntax.neovim_highlight import NeovimSession
 from rich.panel import Panel
 from rich.padding import Padding
 from rich.pretty import Pretty
@@ -1207,7 +1210,7 @@ def _add_apply_patch(arguments: str, tree: TreeWrapper):
     if isinstance(parsed, dict) and "patch" in parsed:
         patch_content = str(parsed["patch"])
         try:
-            syntax = themed_syntax(patch_content, "apply-patch", line_numbers=False, word_wrap=True)
+            syntax = _syntax(patch_content, "apply-patch")
             return child.add(syntax)
         except Exception as err:
             return child.add_error("Failed adding patch", err, patch_content)
@@ -1218,19 +1221,14 @@ def _add_apply_patch(arguments: str, tree: TreeWrapper):
     return child.add(str(parsed))
 
 
-# SYNTAX_THEME = "ansi_dark"
-SYNTAX_THEME = "one-dark"  # also try: material, github-dark, night-owl
+_source_highlight_session = NeovimSession()
+atexit.register(_source_highlight_session.close)
 
 
-def _syntax(source: str, lexer: str) -> Syntax:
-    # is_multi_line = "\n" in source
-    return Syntax(
-        source,
-        lexer,  # i.e. bash/json/etc
-        theme=SYNTAX_THEME,
-        line_numbers=False,
-        word_wrap=True,
-    )
+def _syntax(source: str, language: str) -> Text | Syntax:
+    return highlight_source(
+        source, language, session=_source_highlight_session, use_neovim=language != "apply-patch",
+    ).rich()
 
 
 def _markdown(source: str):
@@ -1238,19 +1236,19 @@ def _markdown(source: str):
     if not args.show_all:
         # for now lets assume show_all means as-is (as much as possible), so no table padding
         source = markdown_tables.pad_tables(source)
-    return themed_syntax(source, "markdown", line_numbers=False, word_wrap=True)
+    return _syntax(source, "markdown")
 
 
-def _lua(source: str) -> Syntax:
-    return themed_syntax(source, "lua", line_numbers=False, word_wrap=True)
+def _lua(source: str) -> Text | Syntax:
+    return _syntax(source, "lua")
 
 
 def _bash(source: str):
-    return themed_syntax(source, "bash", line_numbers=False, word_wrap=True)
+    return _syntax(source, "bash")
 
 
-def _diff(source: str) -> Syntax:
-    return themed_syntax(source, "diff", line_numbers=False, word_wrap=True)
+def _diff(source: str) -> Text | Syntax:
+    return _syntax(source, "diff")
 
 
 def _commandline_via_bat_high_contrast(
@@ -1293,7 +1291,7 @@ def _commandline_via_bat_high_contrast(
     # )
 
 
-def _json(data: dict) -> Syntax:
+def _json(data: dict) -> Text | Syntax:
     # PRN add _pprint_syntax?
     pretty = json.dumps(data, ensure_ascii=False, indent=2)
     return _syntax(pretty, "json")
@@ -1372,7 +1370,7 @@ def _add_run_in_neovim(arguments: str, tree: TreeWrapper):
 def _add_run_xonsh(arguments: str, tree: TreeWrapper):
     try:
         code, remaining_arguments = parse_run_xonsh_arguments(arguments)
-        tree.add(themed_syntax(code, "xonsh", line_numbers=False, word_wrap=True))
+        tree.add(_syntax(code, "xonsh"))
         tree.list_key_value_pairs(remaining_arguments)
     except Exception as err:
         tree.add_error("Failed parsing run_xonsh arguments", err, arguments)

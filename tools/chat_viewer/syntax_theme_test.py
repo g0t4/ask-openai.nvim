@@ -2,25 +2,31 @@ import io
 import json
 import re
 
+import pytest
 from rich.console import Console
-
 from rich.syntax import Syntax
-from xonsh.pyghooks import XonshLexer
+from rich.text import Text
 
 from tools.chat_viewer.__main__ import _markdown, add_tool_call_request
 from wes.printing.tree_wrapper import TreeWrapper
+from wes.syntax import load_palette
+
+
+def foreground(role):
+    color = load_palette()[role].removeprefix('#')
+    return '38;2;' + ';'.join(str(int(color[i:i + 2], 16)) for i in (0, 2, 4))
 
 
 def test_markdown_uses_shared_palette_with_wrapping_and_no_background():
     source = '# Project\n\n**Important** `inline`\n\n```python\ndef greet():\n    return "hi\\n"\n```\n'
     rendered = _markdown(source)
-    assert rendered.word_wrap is True
+    assert rendered.word_wrap if isinstance(rendered, Syntax) else rendered.no_wrap is False
     output = io.StringIO()
     Console(file=output, width=100, force_terminal=True, no_color=False, color_system='truecolor').print(rendered)
     ansi = output.getvalue()
-    assert '38;2;179;148;227' in ansi  # purple headings and keywords
-    assert '38;2;217;189;131' in ansi  # amber emphasis and escapes
-    assert '38;2;172;208;149' in ansi  # fenced Python strings
+    assert foreground('keyword') in ansi
+    assert foreground('escape') in ansi
+    assert foreground('string') in ansi
     assert not re.search(r'\x1b\[(?:1m|1;|3m|3;|48;)', ansi)
     assert '# Project' in re.sub(r'\x1b\[[0-9;]*m', '', ansi)
 
@@ -39,33 +45,35 @@ def test_process_and_xonsh_arguments_use_shared_rendering_without_bat(monkeypatc
     for tool, arguments, language in cases:
         tree = TreeWrapper.hidden_root()
         add_tool_call_request(tool, json.dumps(arguments), tree)
-        def walk(node):
-            yield node.label
-            for child in node.children:
-                yield from walk(child)
-        renderables = list(walk(tree))
-        snippets = [item for item in renderables if isinstance(item, Syntax)]
-        assert snippets, (tool, renderables)
-        assert language in snippets[0].lexer.aliases
-        assert snippets[0].word_wrap is True
-        if language == 'xonsh':
-            assert isinstance(snippets[0].lexer, XonshLexer)
-            assert snippets[0].code == arguments['code']
-        elif 'command_line' in arguments:
-            assert snippets[0].code == arguments['command_line']
-            assert len(snippets) == 2  # stdin retains its separate heredoc block
+        call = tree.children[0]
+        snippet = call.children[0].label
+        if isinstance(snippet, Syntax):
+            assert language in snippet.lexer.aliases
+            assert snippet.word_wrap
+            displayed = snippet.code
         else:
-            assert snippets[0].code == 'echo "hello world"'
+            assert isinstance(snippet, Text)
+            assert snippet.no_wrap is False
+            displayed = snippet.plain
+
+        if language == 'xonsh':
+            assert displayed == arguments['code']
+        elif 'command_line' in arguments:
+            assert displayed == arguments['command_line']
+            heredoc = call.children[-1].children[0].label
+            assert 'STDIN_TEXT' in (heredoc.code if isinstance(heredoc, Syntax) else heredoc.plain)
+        else:
+            assert displayed == 'echo "hello world"'
         output = io.StringIO()
         Console(file=output, width=100, force_terminal=True, no_color=False, color_system='truecolor').print(tree)
-        assert '/tmp' in output.getvalue()  # remaining metadata still displayed
-        assert '38;2;172;208;149' in output.getvalue()  # our string color
+        assert '/tmp' in output.getvalue()
+        assert foreground('string') in output.getvalue()
         if tool == 'run_bash':
-            assert '38;2;179;148;227' in output.getvalue()  # shared keyword color
-            assert '38;2;142;203;187' in output.getvalue()  # shared builtin color
+            assert foreground('keyword') in output.getvalue()
+            assert foreground('builtin') in output.getvalue()
 
 
-def test_run_bash_colors_external_commands_separately_from_arguments():
+def test_run_bash_uses_neovim_function_call_color_for_external_commands():
     tree = TreeWrapper.hidden_root()
     add_tool_call_request(
         'run_bash',
@@ -75,9 +83,11 @@ def test_run_bash_colors_external_commands_separately_from_arguments():
     output = io.StringIO()
     Console(file=output, width=100, force_terminal=True, no_color=False, color_system='truecolor').print(tree)
     ansi = output.getvalue()
-    assert re.search(r'38;2;130;176;223(?:;49)?mgit', ansi)
-    assert re.search(r'38;2;130;176;223(?:;49)?mjq', ansi)
-    assert re.search(r'38;2;206;206;206(?:;49)?mstatus', ansi)
+    if isinstance(tree.children[0].children[0].label, Syntax):
+        pytest.skip('Neovim Bash queries unavailable')
+    assert f"{foreground('function_call')}mgit" in ansi
+    assert f"{foreground('function_call')}mjq" in ansi
+    assert f"{foreground('text')}mstatus" in ansi
 
 
 def test_apply_patch_preserves_directives_and_uses_shared_diff_colors():
