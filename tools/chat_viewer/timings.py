@@ -194,19 +194,59 @@ def parse_llama_server_timings(timings):
 
 
 def parse_vllm_message_timings(message):
+
+    # * openai compat `usage`:
+    # https://developers.openai.com/api/reference/resources/completions#(resource)%20completions%20%3E%20(model)%20completion_usage%20%3E%20(schema)
+    # "usage": {
+    #   "prompt_tokens_details": {
+    #     "cached_tokens": 2560,
+    #     "created_cache_tokens": 64
+    #   },
+    #   "completion_tokens_details": {
+    #     "reasoning_tokens": 57
+    #   },
+    #   "completion_tokens": 120,
+    #   "total_tokens": 2794,
+    #   "prompt_tokens": 2674
+    #
+    # * langchain related `usage` format:
+    # TODO add tests of using langchain compatible fields (I just mapped them for now and didn't setup tests)
+    #   "prompt" => "input"
+    #   "completion" => "output"
+    #   "completion_token_details.reasoning_tokens" => "output_token_details.reasoning"
+    #   "prompt_token_details.cached_tokens" => "input_token_details.cache_read"
+    #
+    # "usage": {
+    #   "input_tokens": 1519,
+    #   "output_tokens": 231,
+    #   "total_tokens": 1750,
+    #   "input_token_details": {
+    #     "cache_read": 1024
+    #   },
+    #   "output_token_details": {
+    #     "reasoning": 0
+    #   }
+    # },
+    #
+    # FYI either style can be present and basically has the same fields so use either interchangeably
+
     metrics = message.get("metrics") or {}
     speculative = metrics.get("speculative_decoding") or {}
+
     usage = message.get("usage")
-    completion_details = usage.get("completion_tokens_details") or {}
-    prompt_details = usage.get("prompt_tokens_details") or {}
-    # rich.print(metrics)
-    # rich.print(usage)
+    completion_details = usage.get("completion_tokens_details") or usage.get("output_token_details") or {}
+    prompt_details = usage.get("prompt_tokens_details") or usage.get("input_token_details") or {}
+    prompt_tokens = usage.get("prompt_tokens") or usage.get("input_tokens") or 0
+    predicted_tokens = usage.get("completion_tokens") or usage.get("output_tokens") or 0
+    cached_tokens = prompt_details.get("cached_tokens") or prompt_details.get("cache_read")
+    reasoning_tokens = completion_details.get("reasoning_tokens") or completion_details.get("reasoning")
+
     return AssistantMessageTimingsDTO(
         backend="vllm",
-        prompt_tokens=usage.get("prompt_tokens") or 0,
-        predicted_tokens=usage.get("completion_tokens") or 0,
-        cached_tokens=prompt_details.get("cached_tokens"),
-        reasoning_tokens=completion_details.get("reasoning_tokens"),
+        prompt_tokens=prompt_tokens,
+        predicted_tokens=predicted_tokens,
+        cached_tokens=cached_tokens,
+        reasoning_tokens=reasoning_tokens,
         time_to_first_token_ms=metrics.get("time_to_first_token_ms"),
         queue_time_ms=metrics.get("queue_time_ms"),
         generation_time_ms=metrics.get("generation_time_ms"),
