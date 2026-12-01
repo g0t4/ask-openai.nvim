@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from typing import Any, Literal
 
-import rich
 
 
 @dataclass
@@ -371,10 +370,7 @@ def parse_timings_from_message(message: dict[str, Any] | None) -> AssistantMessa
     if has_vllm_metrics:
         return parse_vllm_message_timings(message)
 
-    def fallback_timings():
-        rich.print("[italic dim]no timings - TODO what to do in this case?[/]")
-
-    return parse_sglang_message_timings(message) or fallback_timings()
+    return parse_sglang_message_timings(message)
 
 def _humanize_int(value: int) -> str:
     """Format an integer with comma separators for readability.
