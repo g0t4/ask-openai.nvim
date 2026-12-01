@@ -8,7 +8,7 @@ redo_tags:
 
 .PHONY: tests
 tests:
-		fd "_test\.lua$$" | xargs -I_ nvim --headless -c 'PlenaryBustedFile _'
+		fd --exclude experiments "_test\.lua$$" | xargs -I_ nvim --headless -c 'PlenaryBustedFile _'
 
 clean:
 		rm -f tags
