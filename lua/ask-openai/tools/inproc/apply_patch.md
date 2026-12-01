@@ -6,7 +6,7 @@ Uses a diff format that's easy to parse and apply.
 [ one or more file operations ]
 *** End Patch
 
-Each “operation” MUST start with one of three “headers”:
+Each "operation" MUST start with one of three "headers":
 *** Add File: <path>
 *** Delete File: <path>
 *** Update File: <path>
@@ -14,7 +14,7 @@ Each “operation” MUST start with one of three “headers”:
 UpdateFile may be followed by MoveTo to rename it:
 *** Move to: <new_path>
 
-Then one or more “hunks”, each introduced by @@ (optionally followed by a hunk header).
+Then one or more "hunks", each introduced by @@ (optionally followed by a hunk header).
 
 Within a hunk each line starts with:
 + for inserted text,
