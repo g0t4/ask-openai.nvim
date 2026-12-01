@@ -39,6 +39,7 @@ describe("verbatim response metadata", function()
         metadata.accumulate_metadata(SSEWrapped.new(sse_with_timings_choices_and_usage), saved) -- last, usage+timings.choices SSE
         --
         assert.equals("sglang", saved.metadata.backend)
+        assert.equals(true, saved.metadata.done)
         assert.equals(12, saved.metadata.sglext.spec_tokens_details.spec_num_correct_drafts)
     end)
 end)
