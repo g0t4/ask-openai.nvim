@@ -1,105 +1,60 @@
-## Use `apply_patch` to edit files.
+## Edit files with `apply_patch`
 
-Uses a diff format that's easy to parse and apply.
+Change the type of `win`:
 
 *** Begin Patch
-[ one or more file operations ]
+*** Update File: src/silence.py
+@@
+ class DetectedSilence:
+-    win: GapWindow
++    win: SilenceWindow
 *** End Patch
 
-Each "operation" MUST start with one of three "headers":
-*** Add File: <path>
-*** Delete File: <path>
-*** Update File: <path>
+The unchanged lines around `win` locate the edit.
 
-UpdateFile may be followed by MoveTo to rename it:
-*** Move to: <new_path>
+Create a file:
 
-Then one or more "hunks", each introduced by @@ (optionally followed by a hunk header).
+*** Begin Patch
+*** Add File: app.py
++import sys
++
++def greet():
++    print("Hello, world!")
++
++greet()
+*** End Patch
 
-Within a hunk each line starts with:
-+ for inserted text,
-- for removed text, or
-  space (" ") for context (unchanged lines to match)
-
-At the end of a truncated hunk you can emit:
-*** End of File
-
-### Here is the grammar:
-
-Patch := Begin { FileOp } End
-Begin := "*** Begin Patch" NEWLINE
-End := "*** End Patch" NEWLINE
-FileOp := AddFile | DeleteFile | UpdateFile
-AddFile := "*** Add File: " path NEWLINE { "+" line NEWLINE }
-DeleteFile := "*** Delete File: " path NEWLINE
-UpdateFile := "*** Update File: " path NEWLINE [ MoveTo ] { Hunk }
-MoveTo := "*** Move to: " newPath NEWLINE
-Hunk := "@@" [ header ] NEWLINE { HunkLine } [ "*** End of File" NEWLINE ]
-HunkLine := (" " | "-" | "+") text NEWLINE
-
-### A patch can combine operations:
+Add a file and edit two parts of another:
 
 *** Begin Patch
 *** Add File: hello.txt
-+Hello world
-*** Update File: src/app.py
-*** Move to: src/main.py
-@@ def greet():
--print("Hi")
-+print("Hello, world!")
-*** Delete File: obsolete.txt
-*** End Patch
-
-### Reminders
-
-Prefer commands for simple edits:
-- `rm foo.json` to delete
-- `mv foo.json bar.json` to rename
-
-
-Tips on a failure:
-- Split bigger patches into smaller patches
-- Watch out for whitespace differences
-
-### More exmaples
-
-Here's a patch file to change the type of `win`:
-
-```diff
-*** Begin Patch
-*** Update File: src/gap.py
-@@ @dataclass
--class GapContext:
--    win: GapWindow
--    gap_rms: TimeSeries
--    analysis: AudioAnalysisResult
-+class GapContext:
-+    win: SilenceWindow
-+    gap_rms: TimeSeries
-+    analysis: AudioAnalysisResult
-*** End Patch
-```
-
-This can be simplified to:
-
-```diff
-*** Begin Patch
-*** Update File: src/gap.py
++Hello, world!
+*** Update File: app.py
 @@
--class GapContext:
--    win: GapWindow
-+class GapContext:
-+    win: SilenceWindow
-*** End Patch
-```
-
-Or, if the `win` property is globally unique:
-
-```diff
-*** Begin Patch
-*** Update File: src/gap.py
+ import sys
++from pathlib import Path
 @@
--    win: GapWindow
-+    win: SilenceWindow
+ def greet():
+-    print("Hello, world!")
++    print(Path("hello.txt").read_text().strip())
 *** End Patch
-```
+
+## Hunks
+
+Each hunk starts with a line containing only @@
+
+Every line in a hunk starts with one character:
+- "-" removes the line
+- "+" adds the line
+- " " (space) keeps the line unchanged and locates the edit
+
+After that character, write the line exactly as it appears in the file, including
+indentation.
+
+Include enough unchanged lines to identify each change uniquely.
+
+### If a patch fails
+
+- Read the current file before retrying.
+- Check whitespace and indentation.
+- Split a large patch into smaller ones.
