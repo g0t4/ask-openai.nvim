@@ -2,4 +2,4 @@
 
 # use --capture=no to see print() output
 # use --log-cli-level=___ to set pytest's root logger level
-ptw **/*_tests.py -- --capture=no --log-cli-level=INFO
+ptw **/*_test.py -- --capture=no --log-cli-level=INFO

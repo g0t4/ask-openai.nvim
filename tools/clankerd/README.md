@@ -126,8 +126,8 @@ Tests use an isolated state directory so socket tests cannot replace live socket
 
 ```bash
 XDG_STATE_HOME="$(mktemp -d)" .venv/bin/pytest -q \
-    tools/clankerd/test_speech_stream.py tools/clankerd/test_tool_names.py \
-    tools/voiced/test_tts_streaming.py
+    tools/clankerd/speech_stream_test.py tools/clankerd/tool_names_test.py \
+    tools/voiced/tts_streaming_test.py
 ```
 
 ## Supervisor

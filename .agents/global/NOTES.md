@@ -9,7 +9,7 @@ Probably a bit of both global and repo instructions:
 
 per project could have entrypoints to test various subsets, should list prominent ones or make it obvious how to find them.
 ```examples.sh
-nvim --headless -c "PlenaryBustedFile lua/ask-openai/frontends/context/prompt_parser.tests.lua" -c qa
+nvim --headless -c "PlenaryBustedFile lua/ask-openai/frontends/context/prompt_parser_test.lua" -c qa
 ```
 
 consider:

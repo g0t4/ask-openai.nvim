@@ -1,7 +1,7 @@
 """Tests for extract-paths mode in the PII scanner.
 
 Usage:
-    pytest tools/pii_scanner/tests/test_extract_paths.py -v
+    pytest tools/pii_scanner/tests/extract_paths_test.py -v
 """
 
 import json

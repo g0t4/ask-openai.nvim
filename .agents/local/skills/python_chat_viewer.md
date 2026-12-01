@@ -6,12 +6,12 @@ description: commandline AI chat (thread) viewer written in python, used to revi
 - <tools/chat_viewer> sub-directory with the code
 - <tools/chat_viewer/__main__.py> is the entrypoint + the bulk of the code
 - <tools/chat_viewer/timings.py> parses and formats model inference timing stats
-- <tools/chat_viewer/timings_tests.py> tests for the timings module
+- <tools/chat_viewer/timings_test.py> tests for the timings module
 - <tools/chat_viewer/markdown_utils.py> helper for splitting H2 markdown sections
-- <tools/chat_viewer/markdown_utils_tests.py> tests for markdown utils
+- <tools/chat_viewer/markdown_utils_test.py> tests for markdown utils
 
 ## Test structure:
-- Test files use `_tests.py` suffix next to their module (i.e., `foo.py` next to `foo_tests.py`)
+- Test files use `_test.py` suffix next to their module (i.e., `foo.py` next to `foo_test.py`)
 - Tests use pytest - run with `python -m pytest tools/chat_viewer/`
 - For easily tested code (pytest), prefer to split it out into a tested module going forward
 

@@ -4,4 +4,4 @@
 #   make sure the args work with pytest directly
 #   pytest ____
 
-ptw --  lsp/chunker_tests.py::TestTreesitterPythonChunker::test_ts_toplevel_funcs_py --capture=no --log-cli-level=INFO
+ptw --  chunks/chunker_test.py::TestTreesitterPythonChunker::test_ts_toplevel_funcs_py --capture=no --log-cli-level=INFO

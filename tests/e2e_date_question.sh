@@ -11,6 +11,6 @@ echo "Running E2E date question test..."
 echo "Project root: $PROJECT_ROOT"
 
 # Run nvim in headless mode with the test file
-nvim --headless -c "PlenaryBustedFile lua/ask-openai/agents/e2e.tests.lua" -c "quit!"
+nvim --headless -c "PlenaryBustedFile lua/ask-openai/agents/e2e_test.lua" -c "quit!"
 
 echo "Test completed."

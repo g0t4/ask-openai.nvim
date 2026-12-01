@@ -24,7 +24,7 @@ test_cases_lua = test_cases_treesitter / "lua"
 asyncio.run(workspace.from_repo_root(my_dir))
 
 # z rag
-# ptw lsp/chunker_tests.py -- --capture=tee-sys
+# ptw lsp/chunker_test.py -- --capture=tee-sys
 
 def build_test_chunks(path: Path, options: RAGChunkerOptions) -> list[Chunk]:
     ts_chunks, _ = build_ts_chunks_from_source_bytes(path, "fake_hash", path.read_bytes(), options)

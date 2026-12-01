@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --test \"src/**/*_test.ts\"",
     "build": "vite build",
     "preview": "vite preview"
   },

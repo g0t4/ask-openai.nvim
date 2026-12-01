@@ -13,24 +13,25 @@ I use **Plenary/Busted** style tests for Neovim and Hammerspoon configuration fi
 
 ## Naming
 
-- Test file names end with `.tests.lua`
+- Test file names end with `_test.lua`
 - Put new test files next to the system under test. Name accordingly:
      module.lua
-     module.tests.lua
+     module_test.lua
 - `PlenaryBustedDirectory` has a retarded discovery convention: `*_spec.lua`... DO NOT USE THIS CRAP.
 
 ## Running a single test file
 
 ```sh
 nvim --headless \
-  -c "PlenaryBustedFile lua/ask-openai/frontends/skills.tests.lua" \
+  -c "PlenaryBustedFile lua/ask-openai/frontends/skills_test.lua" \
   -c "qa!"
 ```
 
 ## Run multiple test files
 
 ```sh
-fd ".tests\.lua" | xargs -I_ nvim --headless -c "PlenaryBustedFile _" -c "qa!"
+fd "_test\.lua$" | xargs -I_ nvim --headless -c "PlenaryBustedFile _" -c "qa!"
+```
 
 ## Polling with `vim.wait`
 

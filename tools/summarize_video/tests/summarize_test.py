@@ -8,6 +8,7 @@ Usage:
     pytest tools/summarize_video/tests -v
 """
 
+import os
 from pathlib import Path
 
 import httpx
@@ -24,7 +25,15 @@ from tools.summarize_video.summarize import (
     transcribe_audio,
 )
 
-SAMPLE_VIDEO = Path(os.getenv("dropbox_sync_dir")).resolve().parents[1] / "auto-edit-videos/summarize_video/video1.mkv"
+@pytest.fixture
+def sample_video():
+    sync_dir = os.getenv("dropbox_sync_dir")
+    if not sync_dir:
+        pytest.skip("dropbox_sync_dir is unset")
+    video = Path(sync_dir).resolve().parents[1] / "auto-edit-videos/summarize_video/video1.mkv"
+    if not video.is_file():
+        pytest.skip("sample video not present")
+    return video
 
 
 def _server_available(base_url: str = DEFAULT_BASE_URL) -> bool:
@@ -35,16 +44,16 @@ def _server_available(base_url: str = DEFAULT_BASE_URL) -> bool:
         return False
 
 
-def test_probe_duration_positive():
-    assert probe_duration(SAMPLE_VIDEO) > 0
+def test_probe_duration_positive(sample_video):
+    assert probe_duration(sample_video) > 0
 
 
-def test_transcode_video_produces_small_file(tmp_path):
+def test_transcode_video_produces_small_file(tmp_path, sample_video):
     dest = tmp_path / "small.mp4"
-    transcode_video(SAMPLE_VIDEO, dest, width=320, fps=1, max_frames=32)
+    transcode_video(sample_video, dest, width=320, fps=1, max_frames=32)
     assert dest.exists()
     assert dest.stat().st_size > 0
-    assert dest.stat().st_size < SAMPLE_VIDEO.stat().st_size
+    assert dest.stat().st_size < sample_video.stat().st_size
 
 
 def test_transcode_video_missing_source(tmp_path):
@@ -52,9 +61,9 @@ def test_transcode_video_missing_source(tmp_path):
         transcode_video(tmp_path / "nope.mkv", tmp_path / "out.mp4")
 
 
-def test_extract_audio_produces_wav(tmp_path):
+def test_extract_audio_produces_wav(tmp_path, sample_video):
     wav_path = tmp_path / "audio.wav"
-    extract_audio(SAMPLE_VIDEO, wav_path)
+    extract_audio(sample_video, wav_path)
     assert wav_path.exists()
     assert wav_path.stat().st_size > 0
 
@@ -68,14 +77,12 @@ def test_find_model_returns_id():
 
 
 @pytest.mark.integration
-def test_summarize_video_end_to_end():
-    if not SAMPLE_VIDEO.exists():
-        pytest.skip("sample video not present")
+def test_summarize_video_end_to_end(sample_video):
     if not _server_available():
         pytest.skip("llama-server not reachable")
 
     result = summarize_video(
-        SAMPLE_VIDEO,
+        sample_video,
         max_tokens=300,
         width=320,
         fps=1,
@@ -86,16 +93,14 @@ def test_summarize_video_end_to_end():
 
 
 @pytest.mark.integration
-def test_summarize_video_audio_only():
-    if not SAMPLE_VIDEO.exists():
-        pytest.skip("sample video not present")
+def test_summarize_video_audio_only(sample_video):
     if not _server_available():
         pytest.skip("llama-server not reachable")
     if not Path(DEFAULT_WHISPER_MODEL).exists():
         pytest.skip("whisper model not present")
 
     result = summarize_video(
-        SAMPLE_VIDEO,
+        sample_video,
         audio_only=True,
         max_tokens=300,
     )

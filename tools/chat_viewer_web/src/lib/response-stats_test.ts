@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { normalizeStats, formatResponseStats, totalTokens } from '../src/lib/response-stats.ts'
-import { timingSummaries } from '../src/lib/timings-summary.ts'
+import { normalizeStats, formatResponseStats, totalTokens } from './response-stats.ts'
+import { timingSummaries } from './timings-summary.ts'
 
-const fixture = () => JSON.parse(readFileSync(new URL('../../chat_viewer/fixtures/sglang-sse-timings.json', import.meta.url), 'utf8'))
+const fixture = () => JSON.parse(readFileSync(new URL('../../../chat_viewer/fixtures/sglang-sse-timings.json', import.meta.url), 'utf8'))
 
 test('SGLang final SSE timings normalize seconds and preserve cache/count semantics', () => {
   const event = fixture()

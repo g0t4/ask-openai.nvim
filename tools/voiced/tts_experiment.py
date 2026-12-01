@@ -1,7 +1,7 @@
 """Test Qwen3-TTS: say "hello there wes" with Wes's cloned voice.
 
 Usage:
-    python -m tools.voiced.test_tts
+    python -m tools.voiced.tts_experiment
 
 Prerequisites:
     - Qwen3-TTS server running on build21.lan:8020 (see tts_server.py)

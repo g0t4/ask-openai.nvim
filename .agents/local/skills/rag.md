@@ -13,8 +13,8 @@
   - fish function `rag_validate_index` to invoke `lua/ask-openai/rag/index/validate.py`
 - tests:
   - `cd ./lua/ask-openai/rag`
-  - `ptw **/*_tests.py` to run all tests
-  - `ptw indexer_tests.py` build/rebuild integration tests
+  - `ptw **/*_test.py` to run all tests
+  - `ptw indexer_test.py` build/rebuild integration tests
 
 ### ask-language-server (RAG/semantic_grep language server)
 

@@ -40,7 +40,7 @@ describe("u-ctags format", function()
                 "on_delete	lua/devtools/diff/weslcs.lua	/^    function builder:on_delete(_token)$/;\"	f	unknown:builder",
                 "on_delete	lua/devtools/diff/weslcs.lua	/^    function builder:on_delete(token)$/;\"	f	unknown:builder}",
                 "sort	lua/devtools/super_iter.lua	/^    iter.sort = function(self, cmp_fn)$/;\"	f	unknown:iter",
-                "sorted	lua/devtools/super_iter.tests.lua	/^        local sorted = super_iter(unsorted):sort(function(a, b) return a > b end):totable()$/;\"	f",
+                "sorted	lua/devtools/super_iter_test.lua	/^        local sorted = super_iter(unsorted):sort(function(a, b) return a > b end):totable()$/;\"	f",
             }
             local tags = ctags.parse_tag_lines(lines, "lua")
             local second = tags[2]
@@ -99,7 +99,7 @@ describe("u-ctags format", function()
             it("excludes files with .tests. in name", function()
                 local lines = {
                     "sort	lua/devtools/super_iter.lua	/^    iter.sort = function(self, cmp_fn)$/;\"	f	unknown:iter",
-                    "sorted	lua/devtools/super_iter.tests.lua	/^        local sorted = super_iter(unsorted):sort(function(a, b) return a > b end):totable()$/;\"	f",
+                    "sorted	lua/devtools/super_iter_test.lua	/^        local sorted = super_iter(unsorted):sort(function(a, b) return a > b end):totable()$/;\"	f",
                 }
                 local tags = ctags.parse_tag_lines(lines, "lua")
                 expect(#tags == 1)

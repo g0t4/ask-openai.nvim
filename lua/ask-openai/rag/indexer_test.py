@@ -160,11 +160,11 @@ class TestBuildIndex:
         # ***! TODO USE THIS TO FIX OpenMP issue
         #
         # run this test ignoring OpenMP error (shows test works fine otherwise):
-        #    KMP_DUPLICATE_LIB_OK=TRUE ptw indexer_tests.py -- --verbose --capture=no indexer_tests.py::TestBuildIndex::test_search_index_to_trigger_OpenMP_error
+        #    KMP_DUPLICATE_LIB_OK=TRUE ptw indexer_test.py -- --verbose --capture=no indexer_test.py::TestBuildIndex::test_search_index_to_trigger_OpenMP_error
         #    * drop the KMP_DUPLICATE_LIB_OK to get the exception again
         #    make sure to include --capture=no else pytest swallows Error text
         #
-        #    indexer_tests.py::TestBuildIndex::test_search_index OMP: Error #15: Initializing libomp.dylib, but found libomp.dylib already initialized.
+        #    indexer_test.py::TestBuildIndex::test_search_index OMP: Error #15: Initializing libomp.dylib, but found libomp.dylib already initialized.
         #    OMP: Hint This means that multiple copies of the OpenMP runtime have been linked into the program. That is dangerous, since it can degrade performance or cause incorrect results. The best thing to do is to ensure that only a single OpenMP runtime is linked into the process, e.g. by avoiding static linking of the OpenMP runtime in any library. As an unsafe, unsupported, undocumented workaround you can set the environment variable KMP_DUPLICATE_LIB_OK=TRUE to allow the program to continue to execute, but that may cause crashes or silently produce incorrect results. For more information, please see http://openmp.llvm.org/
         #    Fatal Python error: Aborted       #
         #

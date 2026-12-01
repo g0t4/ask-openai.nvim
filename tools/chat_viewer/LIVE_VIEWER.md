@@ -54,8 +54,8 @@ not prevent the agent from running or saving traces.
 ## Validation
 
 ```sh
-.venv/bin/pytest -q tools/chat_viewer --override-ini 'python_files=*_tests.py'
-nvim -i NONE --headless -c 'PlenaryBustedFile lua/ask-openai/agents/live_trace_stream.tests.lua'
+.venv/bin/pytest -q tools/chat_viewer
+nvim -i NONE --headless -c 'PlenaryBustedFile lua/ask-openai/agents/live_trace_stream_test.lua'
 ```
 
 The Python tests include a real headless Neovim publisher connected to the

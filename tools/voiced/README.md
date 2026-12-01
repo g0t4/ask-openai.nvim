@@ -85,7 +85,7 @@ The TTS client connects to the Qwen3-TTS HTTP server on `build21.lan:8020`
 ### Quick test
 
 ```fish
-.venv/bin/python -m tools.voiced.test_tts
+.venv/bin/python -m tools.voiced.tts_experiment
 ```
 
 ### Client API
@@ -190,7 +190,7 @@ Focused regressions (including a server that refuses to finish generation until
 the first client playback write):
 
 ```bash
-.venv/bin/pytest -q tools/voiced/test_tts_streaming.py
+.venv/bin/pytest -q tools/voiced/tts_streaming_test.py
 ```
 
 ## Notes
