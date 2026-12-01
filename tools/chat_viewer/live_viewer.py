@@ -245,8 +245,9 @@ class LiveTraceViewerApp(TerminalSizedApp):
     def _message_widget(self, snapshot: TraceSnapshot, index: int) -> Static:
         output = io.StringIO()
         transcript = self.query_one("#transcript", VerticalScroll)
-        self._rendered_viewport_width = max(1, transcript.scrollable_content_region.width)
-        console = Console(file=output, width=self._rendered_viewport_width,
+        region = transcript.scrollable_content_region
+        self._rendered_viewport_width = max(1, region.width)
+        console = Console(file=output, width=self._rendered_viewport_width, height=max(1, region.height),
                           color_system="truecolor", force_terminal=True)
         try:
             viewer.render_messages_to_console(console, [snapshot.messages[index]], start_index=index + 1,

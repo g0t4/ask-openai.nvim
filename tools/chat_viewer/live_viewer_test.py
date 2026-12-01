@@ -154,6 +154,7 @@ def test_live_renderer_can_fill_a_wide_terminal_without_changing_cli_bubbles():
 
 @pytest.mark.asyncio
 async def test_live_transcript_fills_terminal_and_reflows_after_resize(tmp_path, monkeypatch):
+    monkeypatch.setenv("TERM", "dumb")
     save(tmp_path / 'wide-trace.json', [{"role":"assistant", "content":"long message " * 1000}], 1000)
     widths = []
     original_render = viewer.render_messages_to_console
