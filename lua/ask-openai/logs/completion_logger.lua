@@ -53,6 +53,7 @@ local function build_chat_trace_records(request, frontend, accumulated_completio
 
     local records = {}
     local tools = request.body.tools
+    -- TODO copy request parameters per turn too into separate record type="request"?
     if type(tools) == "table" and #tools > 0 then
         table.insert(records, {
             type = "tools",
