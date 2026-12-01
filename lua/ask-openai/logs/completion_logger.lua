@@ -90,11 +90,14 @@ local function build_raw_trace_records(request, frontend, accumulated_completion
         {
             type = "raw_prompt",
             content = request.body and request.body.prompt,
+            -- log request parameters under metadata.request
             metadata = { request = request_metadata },
         },
         {
             type = "raw_completion",
             content = accumulated_completion.content,
+            -- accumulated_completion is the "response"
+            -- hence metadata.response
             metadata = { response = accumulated_completion.metadata },
         },
     }
