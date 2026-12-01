@@ -60,8 +60,8 @@ local function build_chat_trace_records(request, frontend, accumulated_completio
         })
     end
     for _, message in ipairs(messages_snapshot) do
-        -- clone so we can strip metadata from the message itself without
-        -- mutating the accumulated_message object still held in-memory
+        -- clone so we can move metadata to metadata.response
+        -- without mutating the accumulated_message still held in-memory
         local message_clone = vim.deepcopy(message)
         local message_metadata = message_clone.metadata
         message_clone.metadata = nil
