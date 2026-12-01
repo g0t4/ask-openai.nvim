@@ -28,13 +28,13 @@ function M.accumulate_metadata(sse_wrapped, accumulated_message)
         end
     end
 
-    -- * determinbe backend+done
-    -- I am not thrilled about needing to append `done` but... not the end of the world
-    --  TODO move all this to metadata and not message level or on a record level?
     if metadata.done ~= nil then
         return
     end
 
+    -- * backend and done are determined by the presence of all timing fields
+    --   this is a choice in how I configure backends to always expose timing
+    --   and naturally timing comes at the end of a response :)
     local has_sglang_timings = (type(metadata.timings) == "table" and type(metadata.timings.choices) == "table")
     local has_llama_server_timings = type(metadata.timings) == "table" and metadata.timings.choices == nil
     local has_usage = type(metadata.usage) == "table"
