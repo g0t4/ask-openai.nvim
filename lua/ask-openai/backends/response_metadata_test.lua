@@ -40,6 +40,7 @@ describe("verbatim response metadata", function()
         --
         assert.equals("sglang", saved.metadata.backend)
         assert.equals(true, saved.metadata.done)
+        assert.not_nil(saved.metadata.finished_at)
         assert.equals(12, saved.metadata.sglext.spec_tokens_details.spec_num_correct_drafts)
     end)
 end)

@@ -1,4 +1,5 @@
 local log = require("devtools.logs.logger").universal()
+local time = require("ask-openai.helpers.time")
 
 -- Preserve server fields without translating their units or semantics.
 local M = {}
@@ -47,14 +48,17 @@ function M.accumulate_metadata(sse_wrapped, accumulated_message)
         -- OR, timings.choices if we dont have our extension but our extension is going to be the deployment standard going forward so this is less important
         metadata.backend = "sglang"
         metadata.done = true
+        metadata.finished_at = time.timestamp_utc_now()
     elseif has_metrics and has_usage then
         -- FYI system_fingerprint is redundant to check b/c metrics+usage tells us this
         -- and metadata.system_fingerprint and metadata.system_fingerprint:find("^vllm")
         metadata.backend = "vllm"
         metadata.done = true
+        metadata.finished_at = time.timestamp_utc_now()
     elseif has_llama_server_timings and not has_sglext then
         metadata.backend = "llama-server"
         metadata.done = true
+        metadata.finished_at = time.timestamp_utc_now()
     end
 end
 
