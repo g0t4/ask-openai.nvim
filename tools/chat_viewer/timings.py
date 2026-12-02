@@ -234,12 +234,26 @@ def parse_vllm_message_timings(message):
     speculative = metrics.get("speculative_decoding") or {}
 
     usage = message.get("usage")
+    # TBH perhaps we should take the first defined object only for usage.. either all openai `usage` or all `langchain_usage`
     completion_details = usage.get("completion_tokens_details") or usage.get("output_token_details") or {}
     prompt_details = usage.get("prompt_tokens_details") or usage.get("input_token_details") or {}
-    prompt_tokens = usage.get("prompt_tokens") or usage.get("input_tokens") or 0
-    predicted_tokens = usage.get("completion_tokens") or usage.get("output_tokens") or 0
-    cached_tokens = prompt_details.get("cached_tokens") or prompt_details.get("cache_read")
-    reasoning_tokens = completion_details.get("reasoning_tokens") or completion_details.get("reasoning")
+
+    prompt_tokens = usage.get("prompt_tokens")
+    if prompt_tokens is None:
+        # do not elide 0 into None
+        prompt_tokens = usage.get("input_tokens")
+
+    predicted_tokens = usage.get("completion_tokens")
+    if predicted_tokens is None:
+        predicted_tokens = usage.get("output_tokens")
+
+    cached_tokens = prompt_details.get("cached_tokens")
+    if cached_tokens is None:
+        cached_tokens = prompt_details.get("cache_read")
+
+    reasoning_tokens = completion_details.get("reasoning_tokens")
+    if reasoning_tokens is None:
+        reasoning_tokens = completion_details.get("reasoning")
 
     return AssistantMessageTimingsDTO(
         backend="vllm",
