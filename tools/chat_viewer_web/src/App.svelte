@@ -48,6 +48,7 @@
     if (url.includes('question')) return ':AskAgent'
     if (url.includes('agents')) return ':AskAgent'
     if (url.includes('fim')) return ':AskPredict'
+    if (url.includes('predictions')) return ':AskPredict' // ':AskEditPredict' // TODO move this to a new handler for Edit Predictions that shows a diff final preview
     if (url.includes('shell')) return ':AskShell'
     return 'Chat Viewer'
   })

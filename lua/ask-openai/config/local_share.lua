@@ -26,7 +26,7 @@ local function load_config()
         rag = { enabled = true },
 
         -- model agnostic params
-        fim = { semantic_grep = { all_files = false } },
+        predictions = { semantic_grep = { all_files = false } },
 
         -- model specific params
         [models.GPTOSS] = {}, -- allow downstream to define defaults
@@ -173,13 +173,13 @@ end
 -- * FIM model
 function M.get_fim_model()
     local cfg = get()
-    return cfg.fim and cfg.fim.model or models.DEFAULT_MODEL
+    return cfg.predictions and cfg.predictions.model or models.DEFAULT_MODEL
 end
 
 function M.set_fim_model(model)
     local cfg = get()
-    cfg.fim = cfg.fim or {}
-    cfg.fim.model = model
+    cfg.predictions = cfg.predictions or {}
+    cfg.predictions.model = model
     save()
 end
 
@@ -193,19 +193,19 @@ end
 function M.get_fim_semantic_grep_all_files()
     -- TODO IF I KEEP THIS, I have to add it to settings b/c I wanna see when it is on/off (could affect regular FIM's semantic_grep which in many cases doesn't need cross language matches)
     local cfg = get()
-    return cfg.fim
-        and cfg.fim.semantic_grep
-        and cfg.fim.semantic_grep.all_files
+    return cfg.predictions
+        and cfg.predictions.semantic_grep
+        and cfg.predictions.semantic_grep.all_files
         or false
 end
 
 function M.toggle_fim_semantic_grep_all_files()
     local cfg = get()
-    cfg.fim = cfg.fim or {}
-    cfg.fim.semantic_grep = cfg.fim.semantic_grep or {}
-    cfg.fim.semantic_grep.all_files = not (cfg.fim.semantic_grep.all_files or false)
+    cfg.predictions = cfg.predictions or {}
+    cfg.predictions.semantic_grep = cfg.predictions.semantic_grep or {}
+    cfg.predictions.semantic_grep.all_files = not (cfg.predictions.semantic_grep.all_files or false)
     save()
-    return cfg.fim.semantic_grep.all_files
+    return cfg.predictions.semantic_grep.all_files
 end
 
 -- * gptoss FIM reasoning level

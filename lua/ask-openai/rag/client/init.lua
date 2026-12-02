@@ -274,7 +274,7 @@ function M.context_query_fim(query, callback)
         embedTopK = 18,
     }
     -- TODO pass bufnr for 2nd param?
-    local _, cancel_request = client.semantic_grep_with_timeout(request, nil, callback, "fim")
+    local _, cancel_request = client.semantic_grep_with_timeout(request, nil, callback, "predictions")
     return cancel_request
 end
 

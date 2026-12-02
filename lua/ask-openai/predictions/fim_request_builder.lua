@@ -32,7 +32,7 @@ function CurlParamsBuilder:new(base_url)
         body = {},
         base_url = base_url,
         endpoint = CompletionsEndpoints.llamacpp_completions,
-        type = "fim",
+        type = "predictions",
     }
     setmetatable(instance, self)
     return instance

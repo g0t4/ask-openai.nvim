@@ -38,10 +38,10 @@ description: web-based chat (thread) viewer written with Svelte + Vite + Tailwin
 ## Usage
 
 - Traces are captured here initially:
-  ~/.local/state/nvim/ask-openai/{agents,fim,rewrite}
+  ~/.local/state/nvim/ask-openai/{agents,fims,predictions,rewrite,clanker_mode}
   - each frontend uses a different top level directory
     - `AgentsFrontend` => `agents` dir
-    - `PredictionsFrontend` => `fim` dir
+    - `PredictionsFrontend` => `predictions` dir
     - `RewriteFrontend` => `rewrite` dir
   - traces are captured and stored with unix timestamp as the prefix for the trace.json file:
     - For example `~/.local/state/nvim/ask-openai/agents/1779949218-trace.json`

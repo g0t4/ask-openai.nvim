@@ -1,5 +1,6 @@
 # PYTHON_ARGCOMPLETE_OK
 
+from ctypes import ArgumentError
 import json
 import os
 import rich
@@ -16,15 +17,15 @@ from tools.chat_viewer.humanize import humanize_size, relative_age
 from wes.printing.tree_wrapper import TreeWrapper
 from tools.chat_viewer.browser.cli import build_parser, enable_argcomplete
 
-def find_trace_files(base_dir: Path) -> List[Path]:
+def find_trace_files(path: Path) -> List[Path]:
     """
-    Walk ``base_dir`` looking for <unix_timestamp>-trace.json files and .jsonl files
+    Walk ``path`` looking for <unix_timestamp>-trace.json files and .jsonl files
     Returns a sorted list of Paths ordered chronologically.
     """
     pattern_json = "**/[0-9]*-trace.json"
     pattern_jsonl = "**/*.jsonl"
-    files_json = list(base_dir.glob(pattern_json))
-    files_jsonl = list(base_dir.glob(pattern_jsonl))
+    files_json = list(path.glob(pattern_json))
+    files_jsonl = list(path.glob(pattern_jsonl))
     files = files_json + files_jsonl
     def sort_key(p):
         name = p.stem
@@ -58,36 +59,41 @@ def file_age(path: Path):
     return datetime.fromtimestamp(path.stat().st_ctime, tz=timezone.utc)
 
 
+def resolve_trace_directory(passed_dir: str | None) -> Path:
+    if passed_dir is None or passed_dir.strip() == "":
+        work_dir = Path(".").resolve()
+        rich.print(f"[yellow italic]⚠️ assuming {work_dir=} b/c you did not pass a directory[/]")
+        return work_dir
+    local_state_path = Path("~/.local/state/nvim/ask-openai").expanduser() / passed_dir
+    if local_state_path.is_dir():
+        # local state dir should win
+        return local_state_path
+    path = Path(passed_dir)
+    if path.is_dir():
+        # path is fallback if both are valid (i.e. pass `agents` as in local state dir + CWD has `agents` dir)
+        return path
+    raise ArgumentError(f"Invalid path {passed_dir}, and no {local_state_path} either")
+
+
 class TraceBrowser:
 
-    def __init__(self, from_dir: str) -> None:
-        from_path = Path(from_dir)
-        if from_path.exists() and from_path.is_dir():
-            base_dir = from_path
-        else:
-            base_dir = Path(os.getenv("HOME") + "/.local/state/nvim/ask-openai/" + from_dir)
+    def __init__(self, passed_dir: str|None) -> None:
+        """
+        Args:
+            passed_dir: either a path to a folder, or a directory name in the ~/.local/state/nvim/ask-openai/[name] where traces are automatically captured
+        """
 
-        to_dir = from_dir
-        if from_dir == "fim":
-            # only fim is renamed from_dir vs to_dir
-            to_dir = "fims"
-        if to_dir is None or to_dir == "":
-            # infer to_dir when from_dir is CWD (nothing passed for from_dir)
-            to_dir = Path(os.getcwd()).name
-            rich.print(f"[yellow italic]⚠️ assuming {to_dir=} based on CWD b/c no from_dir passed[/]")
-        if "/" in to_dir:
+        self.source_traces_dir = resolve_trace_directory(passed_dir)
+        destination_dir_name = self.source_traces_dir.name
+        if "/" in destination_dir_name:
             # if from_dir represents a path then use last dir as to_dir
-            to_dir = Path(to_dir).name
-            rich.print(f"[yellow italic]⚠️ assuming {to_dir=} because from_dir was a path[/]")
-        self.to_dir = to_dir
+            destination_dir_name = Path(destination_dir_name).name
+            rich.print(f"[yellow italic]⚠️ assuming {destination_dir_name=} because from_dir was a path[/]")
 
-        if not base_dir.is_dir():
-            print(f"Error: {base_dir} is not a directory.", file=sys.stderr)
-            sys.exit(1)
-        self.base_dir = base_dir.resolve()
+        # this builds a path in the datasets repo where the trace should be shared based on source directory
+        self.destination_dir_name = destination_dir_name
 
-        self.from_dir = from_dir
-        self.traces = find_trace_files(self.base_dir)
+        self.traces = find_trace_files(self.source_traces_dir)
         self.index = len(self.traces) - 1  # start at most recent
         self.show_current()
 
@@ -119,7 +125,7 @@ class TraceBrowser:
             print("No trace files found.")
             return
 
-        dataset_root = self.base_dir.parent
+        dataset_root = self.source_traces_dir.parent
         trace_path_str = str(trace.resolve())
         prefix_path_str = str(Path(dataset_root).resolve())
         display_path = trace_path_str \
@@ -172,7 +178,7 @@ class TraceBrowser:
             return
 
         result = subprocess.run(
-            ["fish", "-c", f"_rag_next_share_directory {self.to_dir}"],
+            ["fish", "-c", f"_rag_next_share_directory {self.destination_dir_name}"],
             check=False,
             capture_output=True,
             text=True,

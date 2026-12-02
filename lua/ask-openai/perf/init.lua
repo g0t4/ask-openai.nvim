@@ -18,7 +18,7 @@ M.last_used_type = nil
 M.latest_by_type = {}
 
 --- Register a performance object with a type identifier
---- @param type string - The frontend type (e.g., "fim", "rewrite", "agents")
+--- @param type string - The frontend type (e.g., "predictions", "rewrite", "agents")
 --- @param perf any - The performance object to register
 function M.register(type, perf)
     if not type or not perf then
