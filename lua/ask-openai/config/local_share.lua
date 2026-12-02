@@ -171,26 +171,26 @@ function M.toggle_rewrite_model()
 end
 
 -- * FIM model
-function M.get_fim_model()
+function M.get_predictions_model()
     local cfg = get()
     return cfg.predictions and cfg.predictions.model or models.DEFAULT_MODEL
 end
 
-function M.set_fim_model(model)
+function M.set_predictions_model(model)
     local cfg = get()
     cfg.predictions = cfg.predictions or {}
     cfg.predictions.model = model
     save()
 end
 
-function M.toggle_fim_model()
-    local next_model = _next_model(M.get_fim_model())
-    M.set_fim_model(next_model)
+function M.toggle_predictions_model()
+    local next_model = _next_model(M.get_predictions_model())
+    M.set_predictions_model(next_model)
     return next_model
 end
 
 -- * FIM semantic_grep's file type(s)
-function M.get_fim_semantic_grep_all_files()
+function M.get_predictions_semantic_grep_all_files()
     -- TODO IF I KEEP THIS, I have to add it to settings b/c I wanna see when it is on/off (could affect regular FIM's semantic_grep which in many cases doesn't need cross language matches)
     local cfg = get()
     return cfg.predictions
@@ -199,7 +199,7 @@ function M.get_fim_semantic_grep_all_files()
         or false
 end
 
-function M.toggle_fim_semantic_grep_all_files()
+function M.toggle_predictions_semantic_grep_all_files()
     local cfg = get()
     cfg.predictions = cfg.predictions or {}
     cfg.predictions.semantic_grep = cfg.predictions.semantic_grep or {}
@@ -210,20 +210,20 @@ end
 
 -- * gptoss FIM reasoning level
 -- thinking model's reasoning level (for thinking models, including FIM)
-function M.set_fim_reasoning_level(level)
+function M.set_predictions_reasoning_level(level)
     local cfg = get()
-    local model = M.get_fim_model()
+    local model = M.get_predictions_model()
     cfg[model] = cfg[model] or {}
-    cfg[model].fim_reasoning_level = level
+    cfg[model].predictions_reasoning_level = level
     save()
 end
 
 ---@return string GPTOSS_REASONING_EFFORT
-function M.get_fim_reasoning_level()
+function M.get_predictions_reasoning_level()
     local cfg = get()
-    local model = M.get_fim_model()
+    local model = M.get_predictions_model()
     cfg[model] = cfg[model] or {}
-    return cfg[model].fim_reasoning_level or models.THINKING_OFF -- off can be default since that is universal in my experience (chat template prefill forces no thinking)
+    return cfg[model].predictions_reasoning_level or models.THINKING_OFF -- off can be default since that is universal in my experience (chat template prefill forces no thinking)
 end
 
 function cycle(levels, current)
@@ -250,11 +250,11 @@ local function _cycle_reasoning_level(current, model)
     end
 end
 
-function M.cycle_fim_reasoning_level()
-    local current = M.get_fim_reasoning_level()
-    local model = M.get_fim_model()
+function M.cycle_predictions_reasoning_level()
+    local current = M.get_predictions_reasoning_level()
+    local model = M.get_predictions_model()
     local next_level = _cycle_reasoning_level(current, model)
-    M.set_fim_reasoning_level(next_level)
+    M.set_predictions_reasoning_level(next_level)
     return next_level
 end
 

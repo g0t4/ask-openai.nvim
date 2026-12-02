@@ -53,8 +53,8 @@ describe("E2E - predictions with fake backend (rewrite-style)", function()
         -- * use the configured FIM model so the fake server's content_chunk SSE
         --   flows through the predictions frontend's chat-completions parser.
         --   GPTOSS is the default and uses v1_chat_completions.
-        local fim_model = config.get_fim_model()
-        fake.set_model_name(fim_model)
+        local predictions_model = config.get_predictions_model()
+        fake.set_model_name(predictions_model)
 
         fake.install()
     end)
@@ -87,7 +87,7 @@ describe("E2E - predictions with fake backend (rewrite-style)", function()
         -- * Setup: configure FIM model.
         --   We call ask_for_prediction directly (bypassing the event system), so
         --   predictions being disabled in the user's config does not block us.
-        config.get_fim_model()
+        config.get_predictions_model()
 
         -- * Script a rewrite-style completion via the fake backend.
         --   The edit-prediction contract requires the model to lead with a

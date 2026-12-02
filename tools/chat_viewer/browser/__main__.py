@@ -84,14 +84,13 @@ class TraceBrowser:
         """
 
         self.source_traces_dir = resolve_trace_directory(passed_dir)
-        destination_dir_name = self.source_traces_dir.name
-        if "/" in destination_dir_name:
-            # if from_dir represents a path then use last dir as to_dir
-            destination_dir_name = Path(destination_dir_name).name
-            rich.print(f"[yellow italic]⚠️ assuming {destination_dir_name=} because from_dir was a path[/]")
+
+        repos = os.getenv("WES_REPOS")
+        if repos is None:
+            raise ArgumentError(f"missing WES_REPOS env var")
 
         # this builds a path in the datasets repo where the trace should be shared based on source directory
-        self.destination_dir_name = destination_dir_name
+        self.destination_dir_name = (Path(repos) / "github/g0t4/datasets/ask_traces" / self.source_traces_dir.name)
 
         self.traces = find_trace_files(self.source_traces_dir)
         self.index = len(self.traces) - 1  # start at most recent

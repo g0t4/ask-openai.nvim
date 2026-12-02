@@ -89,7 +89,7 @@ function FimRequestBuilder:new(ps_chunk, rag_matches)
 end
 
 function FimRequestBuilder:fim_request()
-    local model = config.get_fim_model()
+    local model = config.get_predictions_model()
     local base_url = config.get_endpoints()[model].base_url
     local endpoint_model_info = discovery.get(base_url)
     -- log:info("endpoint_model_info", endpoint_model_info)
@@ -134,7 +134,7 @@ function FimRequestBuilder:fim_request()
     elseif string.find(model, "qwen", nil, true) then
         curl:set_raw_completions()
         curl.body.prompt = fim.qwen25coder.get_fim_prompt(self)
-        local level = config.get_fim_reasoning_level()
+        local level = config.get_predictions_reasoning_level()
         if level ~= "off" then
             log:warn("qwen FIM style does not support thinking, OFF is only logical value.. if you setup chat completions style with qwen3 then you can have thinking")
         end
@@ -162,7 +162,7 @@ function FimRequestBuilder:fim_request()
         else
             -- * chat completions approach
             curl:set_chat_completions()
-            local level = config.get_fim_reasoning_level()
+            local level = config.get_predictions_reasoning_level()
             curl.body.messages = fim_harmony.gptoss.get_fim_chat_messages(self, level, model)
             curl.body.raw = false
             if model == models.GPTOSS then
@@ -203,7 +203,7 @@ function FimRequestBuilder:fim_request()
         curl.body.prompt = fim.codestral.get_fim_prompt(self)
     elseif model == models.DEEPSEEK then
         curl.body.max_tokens = nil -- clear default 200 max tokens
-        local level = config.get_fim_reasoning_level()
+        local level = config.get_predictions_reasoning_level()
         if level == models.DEEPSEEK_REASONING_EFFORT.PSM then
             -- FYI WORKING WELL for FILE LEVEL with deepseek_v4_flash_0731
             curl.body.prompt = fim.deepseek_v4_flash.get_fim_prompt(self)

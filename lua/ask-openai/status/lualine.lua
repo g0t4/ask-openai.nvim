@@ -75,8 +75,8 @@ function M.lualine_components()
             end
 
             -- * FIM status
-            local level = local_share.get_fim_reasoning_level():upper()
-            local fim_status = "p/" .. actual_model_abbreviation_for_config_model(local_share.get_fim_model()) .. level:sub(1, 1)
+            local level = local_share.get_predictions_reasoning_level():upper()
+            local fim_status = "p/" .. actual_model_abbreviation_for_config_model(local_share.get_predictions_model()) .. level:sub(1, 1)
             table.insert(icons, fim_status)
 
             -- * rewrite status

@@ -12,14 +12,14 @@ local function setup_keymaps()
     vim.keymap.set({ 'n', 'i', 'v', 'c' }, '<F18>', config.toggle_predictions, common_options)
     --
     -- <F41> == <C-S-F5> (Keyboard Maestro => use <C-S-...> for higher Function keys (menu only picks up to F20 otherwise)
-    vim.keymap.set({ 'n', 'i', 'v', 'c' }, '<F41>', config.toggle_fim_model, common_options)
+    vim.keymap.set({ 'n', 'i', 'v', 'c' }, '<F41>', config.toggle_predictions_model, common_options)
     -- <F42> = <C-S-F6>
     vim.keymap.set({ 'n', 'i', 'v', 'c' }, '<F42>', function() config.toggle_rewrite_model() end, common_options)
     -- <F43> = <C-S-F7>
     vim.keymap.set({ 'n', 'i', 'v', 'c' }, '<F43>', config.toggle_agents_model, common_options)
     --
     -- <M-S-F5> (btw matches C-S-F5 used for model cycler for same frontend
-    vim.keymap.set({ 'n', 'i', 'v', 'c' }, '<M-S-F5>', config.cycle_fim_reasoning_level, common_options)
+    vim.keymap.set({ 'n', 'i', 'v', 'c' }, '<M-S-F5>', config.cycle_predictions_reasoning_level, common_options)
     -- <M-S-F6>
     vim.keymap.set({ 'n', 'i', 'v', 'c' }, '<M-S-F6>', config.cycle_rewrite_reasoning_level, common_options)
     -- <M-S-F7>

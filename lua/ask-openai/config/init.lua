@@ -124,19 +124,19 @@ end
 
 -- * FIM model *
 ---@param config_model string
-function M.set_fim_model(config_model)
-    M.local_share.set_fim_model(config_model)
+function M.set_predictions_model(config_model)
+    M.local_share.set_predictions_model(config_model)
     M.refresh_endpoint_model_info(M.get_base_url(config_model))
 end
 
 ---@return string
-function M.get_fim_model()
-    return M.local_share.get_fim_model()
+function M.get_predictions_model()
+    return M.local_share.get_predictions_model()
 end
 
 ---@return string
-function M.toggle_fim_model()
-    local config_model = M.local_share.toggle_fim_model()
+function M.toggle_predictions_model()
+    local config_model = M.local_share.toggle_predictions_model()
     M.refresh_endpoint_model_info(M.get_base_url(config_model))
     return config_model
 end
@@ -184,8 +184,8 @@ function M.are_predictions_enabled()
 end
 
 -- * reasoning level (universal - FIM, Ask*)
-function M.set_fim_reasoning_level(level)
-    M.local_share.set_fim_reasoning_level(level)
+function M.set_predictions_reasoning_level(level)
+    M.local_share.set_predictions_reasoning_level(level)
 end
 
 function M.set_rewrite_reasoning_level(level)
@@ -196,8 +196,8 @@ function M.set_agents_reasoning_level(level)
     M.local_share.set_agents_reasoning_level(level)
 end
 
-function M.get_fim_reasoning_level()
-    return M.local_share.get_fim_reasoning_level()
+function M.get_predictions_reasoning_level()
+    return M.local_share.get_predictions_reasoning_level()
 end
 
 function M.get_rewrite_reasoning_level()
@@ -208,8 +208,8 @@ function M.get_agents_reasoning_level()
     return M.local_share.get_agents_reasoning_level()
 end
 
-function M.cycle_fim_reasoning_level()
-    return M.local_share.cycle_fim_reasoning_level()
+function M.cycle_predictions_reasoning_level()
+    return M.local_share.cycle_predictions_reasoning_level()
 end
 
 function M.cycle_rewrite_reasoning_level()

@@ -75,7 +75,7 @@ describe("E2E - FIM predictions", function()
             config.are_predictions_enabled(),
             "FIM/predictions are DISABLED. Enable them (e.g. :AskEnablePredictions or :AskTogglePredictions) before running this e2e FIM test."
         )
-        config.get_fim_model()
+        config.get_predictions_model()
 
         -- * Action: trigger prediction manually (bypassing event system)
         vim.cmd('startinsert') -- go into insert mode for cursor column to be correct below (end of test)
