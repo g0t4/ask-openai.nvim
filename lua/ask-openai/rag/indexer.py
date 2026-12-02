@@ -71,7 +71,8 @@ def trash_dir(directory):
     directory = Path(directory)
     if not directory.exists():
         return
-    subprocess.run(["trash", directory], check=IGNORE_FAILURE)
+    command = ["/opt/homebrew/bin/trash", "-F", directory] if sys.platform == "darwin" else ["trash", directory]
+    subprocess.run(command, check=IGNORE_FAILURE)
 
 
 class IncrementalRAGIndexer:

@@ -224,7 +224,8 @@ class TraceBrowser:
         trace_path = trace.resolve()
         try:
             result = subprocess.run(
-                ["trash", str(trace_path)],
+                (["/opt/homebrew/bin/trash", "-F", str(trace_path)]
+                 if sys.platform == "darwin" else ["trash", str(trace_path)]),
                 capture_output=True,
                 text=True,
                 check=False,
@@ -237,7 +238,8 @@ class TraceBrowser:
             else:
                 print(f"Trash failed: {result.stderr}")
         except FileNotFoundError:
-            print("trash command not found in PATH")
+            print("Homebrew trash missing: brew install trash" if sys.platform == "darwin"
+                  else "trash command not found in PATH")
         except Exception as e:
             print(f"Error deleting trace: {e}")
 

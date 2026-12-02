@@ -386,3 +386,24 @@ class TestBuildIndex:
     async def PRN_test_timing_of_batch_vs_individual_chunk_encoding():
         # I suspect batching is a big boost in perf, but I need to understand more before I commit to designs one way or another
         pass
+
+
+@pytest.mark.parametrize('platform,command', [
+    ('darwin', ['/opt/homebrew/bin/trash', '-F']),
+    ('linux', ['trash']),
+])
+def test_trash_dir_uses_platform_appropriate_command(monkeypatch, tmp_path, platform, command):
+    import indexer
+    from unittest.mock import Mock
+
+    directory = tmp_path / 'rag $ café'
+    directory.mkdir()
+    run = Mock()
+    monkeypatch.setattr(indexer.sys, 'platform', platform)
+    monkeypatch.setattr(indexer.subprocess, 'run', run)
+    indexer.trash_dir(directory)
+    run.assert_called_once_with([*command, directory], check=False)
+    assert directory.is_dir()
+    run.reset_mock()
+    indexer.trash_dir(tmp_path / 'missing')
+    run.assert_not_called()
