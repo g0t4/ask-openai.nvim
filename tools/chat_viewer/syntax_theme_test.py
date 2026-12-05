@@ -101,8 +101,11 @@ def test_apply_patch_preserves_directives_and_uses_shared_diff_colors():
     output = io.StringIO()
     Console(file=output, force_terminal=True, no_color=False, color_system='truecolor', width=120).print(tree)
     ansi = output.getvalue()
-    assert '38;2;172;208;149' in ansi
-    assert '38;2;238;126;120' in ansi
-    assert '38;2;130;176;223' in ansi
-    assert '38;2;142;203;187' in ansi
+    for role, line in (
+        ('diff_add', '+hello'),
+        ('diff_delete', '-old'),
+        ('diff_header', '*** Update File: old.py'),
+        ('diff_hunk', '@@'),
+    ):
+        assert re.search(rf'\x1b\[{foreground(role)}(?:;\d+)*m{re.escape(line)}', ansi)
     assert '*** Move to: renamed.py' in re.sub(r'\x1b\[[0-9;]*m', '', ansi)
