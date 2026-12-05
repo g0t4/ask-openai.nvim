@@ -13,7 +13,7 @@ from rich.console import Console, Group
 from rich.align import Align
 from rich.syntax import Syntax
 from tools.chat_viewer.message_panel import construct_message_panel
-from wes.syntax import markdown_tables
+from wes.syntax import load_palette, markdown_tables
 from wes.syntax.highlighting import highlight_source
 from wes.syntax.neovim_highlight import NeovimSession
 from rich.panel import Panel
@@ -1222,12 +1222,14 @@ def _add_apply_patch(arguments: str, tree: TreeWrapper):
 
 
 _source_highlight_session = NeovimSession()
+_source_highlight_colors = None
 atexit.register(_source_highlight_session.close)
 
 
 def _syntax(source: str, language: str) -> Text | Syntax:
     return highlight_source(
-        source, language, session=_source_highlight_session, use_neovim=language != "apply-patch",
+        source, language, session=_source_highlight_session, colors=_source_highlight_colors,
+        use_neovim=language != "apply-patch", refresh_cache=args.refresh_cache,
     ).rich()
 
 
@@ -1700,8 +1702,7 @@ SHOW_ALL = False
 
 
 def main() -> None:
-    global _console
-    global args
+    global _console, _source_highlight_colors, _source_highlight_session, args
 
     parser = build_parser()
     enable_argcomplete(parser)
@@ -1732,7 +1733,16 @@ def main() -> None:
     width = min(terminal_width, args.max_width) if args.max_width else terminal_width
     margin = max(0, (terminal_width - width) // 2)
     _console = Console(file=CenteredOutput(_console.file, margin), width=width, color_system="truecolor", force_terminal=True)
-    render_trace_to_console(_console, trace, full_width=True)
+    previous_session = _source_highlight_session
+    previous_colors = _source_highlight_colors
+    with NeovimSession(cache_spans=True) as session:
+        try:
+            _source_highlight_session = session
+            _source_highlight_colors = load_palette()
+            render_trace_to_console(_console, trace, full_width=True)
+        finally:
+            _source_highlight_session = previous_session
+            _source_highlight_colors = previous_colors
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ class ChatViewerArgs(argparse.Namespace):
     watch: str | None = None
     show_all: bool = False
     show_stats: bool = False
+    refresh_cache: bool = False
     max_width: int = 160
 
 
@@ -57,6 +58,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="show_all",
         help="show all content (no exclusions)",
+    )
+    parser.add_argument(
+        "--refresh-cache",
+        action="store_true",
+        help="recompute and replace cached Neovim spans",
     )
     parser.add_argument(
         "--stats",
