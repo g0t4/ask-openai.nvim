@@ -3,6 +3,7 @@ local ansi = require("devtools.ansi")
 local response_metadata = require("ask-openai.backends.response_metadata")
 local SSEDeltaWrapped = require("ask-openai.backends.sse_delta_wrapped")
 local ToolCall = require("ask-openai.agents.tools.tool_call")
+local time = require("ask-openai.helpers.time")
 
 ---@class AccumulatedCompletion
 ---@field index integer -- usually 0 (single-choice requests)
@@ -172,6 +173,26 @@ end
 ---@return boolean
 function AccumulatedCompletion:is_done_streaming()
     return not self:is_still_streaming()
+end
+
+--- Force-mark done when the request ended but the backend never sent metrics/timings
+--- (which is the normal "done" signal). Callers should warn loudly so this backend
+--- eventually gets metrics added (otherwise trace logging was about to be lost).
+---@return boolean was_force_marked -- true only if THIS call marked it done
+function AccumulatedCompletion:force_mark_done_for_missing_metrics()
+    if self.metadata == nil then
+        self.metadata = {}
+    end
+
+    local is_already_done = self.metadata.done ~= nil
+    if is_already_done then
+        return false
+    end
+
+    self.metadata.done = true
+    self.metadata.finished_at = time.timestamp_utc_now()
+    self.metadata.backend = "missing_metrics" -- sentinel so these traces are spot-able later
+    return true
 end
 
 return AccumulatedCompletion

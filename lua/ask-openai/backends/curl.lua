@@ -129,6 +129,32 @@ _G.CompletionsEndpoints = {
 function Curl.spawn(request, frontend)
     request.body.stream = true
 
+    -- * defensive: trace logging only happens once the accumulated completion is
+    --   marked done, and "done" normally arrives via backend metrics (timings/usage/metrics
+    --   on the final SSE). If a backend never emits metrics, we'd silently lose its trace log.
+    --   So on successful request end, force-mark it done (so the trace still logs) and warn loudly.
+    ---@return void
+    local function ensure_accumulated_completion_done_on_request_end()
+        local accumulated_completion = request.curl_accum
+        if accumulated_completion == nil then
+            return -- nothing streamed at all, nothing to log
+        end
+
+        local was_force_marked_done = accumulated_completion:force_mark_done_for_missing_metrics()
+        if not was_force_marked_done then
+            return -- backend sent metrics, trace already logged the normal way
+        end
+
+        local message = "curl.lua request ended w/o backend metrics (no timings/usage/metrics on any SSE); "
+            .. "force-marked accumulated completion done so the trace still gets logged. "
+            .. "Go add metrics to this backend!"
+        log:error(message)
+        vim.notify(message, vim.log.levels.WARN, { title = "ask-openai" })
+
+        -- trigger the same trace logging a done SSE would have triggered
+        completion_logger.log_sse_to_request(request, frontend)
+    end
+
     local USE_RAW_TCP = true
     if USE_RAW_TCP then
         -- TODO find what is causing old FIM prediction after typing a character (sometimes at random)
@@ -171,7 +197,7 @@ function Curl.spawn(request, frontend)
                 return
             end
 
-            -- TODO! ensure trace is flushed at this point and accumulated completion is marked done
+            ensure_accumulated_completion_done_on_request_end()
             frontend.on_curl_exited_successfully() -- TODO rename later on
         end
 
@@ -270,6 +296,7 @@ function Curl.spawn(request, frontend)
         if code == 0 then
             -- FYI this has to come after dregs which may have data used by exit handler!
             --  i.e. triggering tool_calls
+            ensure_accumulated_completion_done_on_request_end()
             frontend.on_curl_exited_successfully()
         end
 
