@@ -47,6 +47,20 @@ M.CYCLE_GPTOSS_REASONING_EFFORT = {
     M.GPTOSS_REASONING_EFFORT.HIGH,
 }
 
+--- @enum QWEN_REASONING_EFFORT
+M.QWEN_REASONING_EFFORT = {
+    OFF = M.THINKING_OFF,
+    LOW = "low",
+    HIGH = "high",
+    XHIGH = "xhigh",
+}
+M.CYCLE_QWEN_REASONING_EFFORT = {
+    M.QWEN_REASONING_EFFORT.OFF,
+    M.QWEN_REASONING_EFFORT.LOW,
+    M.QWEN_REASONING_EFFORT.HIGH,
+    M.QWEN_REASONING_EFFORT.XHIGH,
+}
+
 M.DEEPSEEK_REASONING_EFFORT = {
     OFF = M.THINKING_OFF,
     LOW = "low", -- AFAICT this is the level used by default in jinja template packaged with llama.cpp

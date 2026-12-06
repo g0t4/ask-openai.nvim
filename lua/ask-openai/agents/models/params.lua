@@ -67,7 +67,7 @@ function M.body_for(config_model, generic_body, reasoning_level, endpoint_model_
     elseif config_model == models.GEMMA4 then
         return M.body_for_gemma4(generic_body, reasoning_level)
     elseif config_model == models.QWEN then
-        return M.body_for_qwen3coder(generic_body, reasoning_level)
+        return M.body_for_qwen(generic_body, reasoning_level)
     elseif config_model == models.DEEPSEEK then
         return M.body_for_deepseek4flash(generic_body, reasoning_level, endpoint_model_info)
     elseif config_model == models.GLM then
@@ -225,24 +225,24 @@ end
 
 ---@param request_body table
 ---@return table
-function M.body_for_qwen3coder(request_body, reasoning_level) -- this is a duplicate
+function M.body_for_qwen(request_body, reasoning_level)
     throw_if_no_messages(request_body)
 
     local recommended = {
-        -- official recommended settings (for transformers):
-        -- https://huggingface.co/Qwen/Qwen3-Coder-480B-A35B-Instruct/blob/main/generation_config.json
-        --   "repetition_penalty": 1.05,
-        --   "temperature": 0.7,
-        --   "top_p": 0.8,
-        --   "top_k": 20
-        repeat_penalty = 1.05,
-        temperature = 0.7,
-        top_p = 0.8,
-        top_k = 20,
-        --  FYI I inlined these values into predictions handler, it's not using chat completions endpoint so not gonna conflate the two here
+        -- Official recommended settings:
+        -- https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8
+        --   Sampling: temperature = 1.0, top_p = 0.95
+        --   Reasoning: chat_template_kwargs.reasoning_effort ("xhigh" | "high" | "low" | "off", default: high)
+        --   enable_thinking=False is equivalent to reasoning_effort="off"
+        temperature = 1.0,
+        top_p = 0.95,
+        -- top_k = 20, -- generation_config.json shows top_k 20, but vLLM often relies on defaults; keep commented for now
+        chat_template_kwargs = {
+            reasoning_effort = reasoning_level,
+        },
     }
     local body = default_to_recommended(request_body, recommended)
-    return set_enable_thinking(body, reasoning_level)
+    return body
 end
 
 ---@param request_body table

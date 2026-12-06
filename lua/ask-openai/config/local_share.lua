@@ -238,6 +238,8 @@ end
 local function _cycle_reasoning_level(current, model)
     if model == models.GPTOSS then
         return cycle(models.CYCLE_GPTOSS_REASONING_EFFORT, current)
+    elseif model == models.QWEN then
+        return cycle(models.CYCLE_QWEN_REASONING_EFFORT, current)
     elseif model == models.DEEPSEEK then
         return cycle(models.CYCLE_DEEPSEEK_REASONING_EFFORT, current)
     elseif model == models.MUSE then
