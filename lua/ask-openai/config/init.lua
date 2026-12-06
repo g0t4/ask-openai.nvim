@@ -36,7 +36,6 @@ function M.get_endpoints()
     local glm_url = "http://ask.lan:8015"
     local deepseek_url = "http://ask.lan:8014"
     local muse_url = "http://build21.lan:8016"
-    local nemo_lightning_url = "http://build21.lan:8017"
     local inkling2_url = "http://build21.lan:8017"
 
     -- FYI fine by me to collapse Endpoint into a string
@@ -64,9 +63,6 @@ function M.get_endpoints()
         },
         [models.MUSE] = {
             base_url = muse_url,
-        },
-        [models.NEMO] = {
-            base_url = nemo_lightning_url,
         },
         [models.INKLING2] = {
             base_url = inkling2_url,

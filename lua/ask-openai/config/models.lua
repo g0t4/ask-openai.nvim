@@ -1,7 +1,7 @@
 local M = {}
 
 -- Configuration keys select endpoints, params, and persisted reasoning settings.
---- @alias ConfigModel "gptoss" | "qwen" | "glm" | "gemma4" | "ds4" | "ds41" | "muse" | "nemo-lightning"
+--- @alias ConfigModel "gptoss" | "qwen" | "glm" | "gemma4" | "ds4" | "ds41" | "muse"
 M.GPTOSS = "gptoss"
 M.QWEN = "qwen"
 M.GLM = "glm"
@@ -9,7 +9,6 @@ M.GEMMA4 = "gemma4"
 M.DEEPSEEK = "ds4"
 M.DEEPSEEK_41 = "ds41"
 M.MUSE = "muse"
-M.NEMO = "nemo-lightning"
 M.INKLING2 = "inkling2"
 
 M.CYCLE = {
@@ -19,7 +18,6 @@ M.CYCLE = {
     M.GLM,
     M.DEEPSEEK,
     M.MUSE,
-    M.NEMO,
     M.INKLING2,
 }
 
@@ -134,8 +132,6 @@ local MODEL_PATTERNS = {
     -- vllm deepseek-v4.1-flash setup
     { pattern = "/DeepSeek%-V4.1-Flash", abbrev = "ds4.1" },
     { pattern = "/Muse%-Glimmer",       abbrev = "muse" },
-    -- ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF:Q4_K_M
-    { pattern = "/NVIDIA%-Nemotron",    abbrev = "nemo-lightning" },
     { pattern = "inkling-2-mini",    abbrev = "inkling-2-mini" }, -- TODO shorten?
 }
 

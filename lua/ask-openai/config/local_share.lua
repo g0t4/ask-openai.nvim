@@ -35,7 +35,6 @@ local function load_config()
         [models.GEMMA4] = {},
         [models.DEEPSEEK] = {},
         [models.MUSE] = {},
-        [models.NEMO] = {},
         [models.INKLING2] = {},
     }
 

@@ -150,7 +150,6 @@ function FimRequestBuilder:fim_request()
         or model == models.GEMMA4
         or model == models.GLM
         or model == models.MUSE
-        or model == models.NEMO
         or model == models.INKLING2
     then
         if USE_GPTOSS_RAW and model == models.GPTOSS then
@@ -171,11 +170,9 @@ function FimRequestBuilder:fim_request()
                 }
                 curl.body.max_tokens = gptoss_tokenizer.get_gptoss_max_tokens_for_level(level)
             elseif model == models.GLM
-                or model == models.GEMMA4
-                or model == models.NEMO then
+                or model == models.GEMMA4 then
 
-                -- enable_thinking confirmed works with glm and nemo-lightning
-                --   (nemo-lightning's chat template has no effort/strength level kwarg)
+                -- enable_thinking confirmed works with glm and gemma4
                 curl.body.chat_template_kwargs = {
                     enable_thinking = level ~= "off"
                 }
