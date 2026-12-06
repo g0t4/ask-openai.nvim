@@ -196,21 +196,26 @@ local function ask_agent_command(opts)
         -- TODO once I get Selection working w/ non-current windows, move this code down and cleanup/simplify the spot that uses selection below
     end
 
-    -- FYI! do not move opening window higher, unless above code supports code_win_id/code_bufnr:
-    AgentsFrontend.ensure_chat_window_is_open()
-    --
-    -- * chat window should always be open, nonetheless check:
-    local buffer_name = vim.api.nvim_buf_get_name(0)
-    local chat_window_is_open = buffer_name:match("AskAgent$")
+    -- FYI code_bufnr is only for selections (mostly) and auto semantic_grep matches
+    -- grab current code window id and buffer number assuming they are not the AI tools (usually the case)
     local code_win_id = vim.api.nvim_get_current_win()
-    local code_bufnr = 0 -- 0 == current
+    local code_bufnr = vim.api.nvim_win_get_buf(code_win_id)
+    --
+    -- * if chat window is already open then we lookup the code_win_id/code_bufnr
+    local chat_window_is_open = vim.api.nvim_buf_get_name(code_bufnr):match("AskAgent")
     if chat_window_is_open then
-        -- * chat window is open, get prior window's code_win_id and code_bufnr
         code_win_id = vim.fn.win_getid(vim.fn.winnr('#'))
         code_bufnr = vim.api.nvim_win_get_buf(code_win_id)
+        local still_ask_agent_buffer = vim.api.nvim_buf_get_name(code_bufnr):match("AskAgent")
+        if still_ask_agent_buffer then
+            log:error("FYI AskAgent window is the prior window too, selections and auto semantic_grep won't work in this case... you probably have this b/c you opened AI window first nd submited initial prompt there, fix this later if you care... or if you ran :AskAgent command within the AI tooling (i.e. to start a new trace) then there won't be a fix b/c there's no auto rag context in that case, nor selection to pass along")
+        end
     end
-    -- log:error("code_win_id", code_win_id)
-    -- log:error("code_bufnr", code_bufnr)
+    -- log:info("code_win_id", code_win_id)
+    -- log:info("code_bufnr", code_bufnr)
+    -- FYI! do not move opening window higher, unless above code supports code_win_id/code_bufnr:
+    -- just always call ensure open to ensure both windows are open regardless the hoopla above to get the code_bufnr
+    AgentsFrontend.ensure_chat_window_is_open()
 
     AgentsFrontend.abort_request()
     use_tools = context.includes.use_tools or false
