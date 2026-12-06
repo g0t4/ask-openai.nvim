@@ -31,7 +31,7 @@ end
 ---@return table<string, Endpoint>
 function M.get_endpoints()
     local gptoss_url = "http://build21.lan:8013"
-    local qwen3_url = "http://build21.lan:8032" -- 8012 llama-server / 8027 sglang / 8032 vllm
+    local qwen_url = "http://build21.lan:8032" -- 8012 llama-server / 8027 sglang / 8032 vllm
     local gemma4_url = "http://build21.lan:8011"
     local glm_url = "http://ask.lan:8015"
     local deepseek_url = "http://ask.lan:8014"
@@ -47,7 +47,7 @@ function M.get_endpoints()
             base_url = inkling2_url,
         },
         [models.QWEN] = {
-            base_url = qwen3_url,
+            base_url = qwen_url,
         },
         [models.DEEPSEEK] = {
             base_url = deepseek_url,
