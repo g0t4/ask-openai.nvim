@@ -1,5 +1,4 @@
 ---
-name: tools
 description: Build or maintain Wes's custom command-line tools, especially Python CLIs in the dotfiles wes_package project, their Xonsh completions, and their help examples.
 ---
 
