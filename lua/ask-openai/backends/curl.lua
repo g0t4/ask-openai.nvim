@@ -171,6 +171,7 @@ function Curl.spawn(request, frontend)
                 return
             end
 
+            -- TODO! ensure trace is flushed at this point and accumulated completion is marked done
             frontend.on_curl_exited_successfully() -- TODO rename later on
         end
 
