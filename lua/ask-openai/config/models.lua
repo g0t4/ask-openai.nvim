@@ -1,7 +1,7 @@
 local M = {}
 
 -- Configuration keys select endpoints, params, and persisted reasoning settings.
---- @alias ConfigModel "gptoss" | "qwen" | "glm" | "gemma4" | "ds4" | "ds41" | "muse"
+--- @alias ConfigModel "gptoss" | "qwen" | "glm" | "gemma4" | "ds4" | "ds41" | "muse" | "inkling2"
 M.GPTOSS = "gptoss"
 M.QWEN = "qwen"
 M.GLM = "glm"
