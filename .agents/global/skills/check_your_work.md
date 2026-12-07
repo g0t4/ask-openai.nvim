@@ -12,6 +12,8 @@ Try to find at least one way to verify your work:
   - Consider adding new tests for your changes.
 - **Compiling**
   - `python -m py_compile show.py` to catch indentation and syntax errors.
+- **Read back what you wrote**
+  - ExifTool reported a successful update, but both EXIF tags contained the literal `"$prompt"`. Read the tags back and compare their values with the intended prompt.
 - **Manual Review**
   - Read through your changes line‑by‑line.
 - **Lint, Format, Static Analsysis**
