@@ -1510,23 +1510,22 @@ def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
     return root
 
 
-def get_message_title(role: str, msg: TraceMessageDTO, idx: int) -> str:
+def get_message_title(msg: TraceMessageDTO, idx: int) -> str:
     """Build the full header title for the message."""
-    role_lower = role.lower()
-    if role_lower == "tool":
+    if msg.role == "tool":
         # Merged call+result box: no header/number — the call name + args are
         # shown inline and the result indents beneath them, Clanker style.
         title = ""
     else:
-        icon = role_icon(role)
-        if role_lower == "user_raw":
+        icon = role_icon(msg.role)
+        if msg.role == "user_raw":
             label = "PROMPT"
-        elif role_lower == "assistant_raw":
+        elif msg.role == "assistant_raw":
             label = "COMPLETION"
-        elif role_lower == "assistant":
+        elif msg.role == "assistant":
             label = msg.raw.get("model") or "ASSISTANT"
         else:
-            label = role.upper()
+            label = msg.role.upper()
         title = f"{idx}: {icon} {label}"
     if msg.output_json:
         title = f"{title} (output.json)"
@@ -1549,12 +1548,11 @@ def is_model_input(role: str) -> bool:
 
 def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict[str, Any]], *, full_width: bool = False):
     msg = deepcopy(msg)  # some builders progressively strip key/value pairs off msg.raw and then use a final generic dump for the rest, so clone first so we don't wipe out the message that we might need to use elsewhere
-    role = msg.role
     # TBH I'd prefer each builder handle its own title so we don't need the hack for empty titles on tool result messages
-    title = get_message_title(role, msg, idx)
-    color = role_color(role)
+    title = get_message_title(msg, idx)
+    color = role_color(msg.role)
 
-    match role:
+    match msg.role:
         case "tool":
             root = build_tool_result_message(msg, color, requests_by_id)
         case "assistant_raw" | "user_raw":
@@ -1567,10 +1565,10 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
     if root is None:
         return
 
-    is_tool = role == "tool"
+    is_tool = msg.role == "tool"
     # Tool results are merged call+result boxes rendered borderless, left-aligned
     # and indented a little to nest under the assistant bubble (Clanker style).
-    align = "right" if (is_model_input(role) and not is_tool) else "left"
+    align = "right" if (is_model_input(msg.role) and not is_tool) else "left"
     panel = construct_message_panel(
         title, color, root, align, _console=_console,
         full_width=full_width, borderless=is_tool,
