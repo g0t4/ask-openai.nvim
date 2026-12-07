@@ -1510,18 +1510,27 @@ def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
     return root
 
 
-def get_display_role(role: str, msg: TraceMessageDTO) -> str:
-    """Get the display role label for the message title."""
+def get_display_role(role: str, msg: TraceMessageDTO, idx: int) -> str:
+    """Build the full header title for the message."""
     role_lower = role.lower()
-    if role_lower == "user_raw":
-        return "PROMPT"
-    if role_lower == "assistant_raw":
-        return "COMPLETION"
     if role_lower == "tool":
-        return "TOOL RESULT"
-    if role_lower == "assistant":
-        return msg.raw.get("model") or "ASSISTANT"
-    return role.upper()
+        # Merged call+result box: no header/number — the call name + args are
+        # shown inline and the result indents beneath them, Clanker style.
+        title = ""
+    else:
+        icon = role_icon(role)
+        if role_lower == "user_raw":
+            label = "PROMPT"
+        elif role_lower == "assistant_raw":
+            label = "COMPLETION"
+        elif role_lower == "assistant":
+            label = msg.raw.get("model") or "ASSISTANT"
+        else:
+            label = role.upper()
+        title = f"{idx}: {icon} {label}"
+    if msg.output_json:
+        title = f"{title} (output.json)"
+    return title
 
 
 def print_section_header(title, color, font_color=None):
@@ -1541,16 +1550,8 @@ def is_model_input(role: str) -> bool:
 def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict[str, Any]], *, full_width: bool = False):
     msg = deepcopy(msg)  # some builders progressively strip key/value pairs off msg.raw and then use a final generic dump for the rest, so clone first so we don't wipe out the message that we might need to use elsewhere
     role = msg.role.lower()
-    display_role = get_display_role(role, msg)
-    icon = role_icon(role)  # TODO! decide if keep icon or not
-    if role == "tool":
-        # Merged call+result box: no header/number — the call name + args are
-        # shown inline and the result indents beneath them, Clanker style.
-        title = ""
-    else:
-        title = f"{idx}: {icon} {display_role}"
-    if msg.output_json:
-        title = f"{title} (output.json)"
+    # TBH I'd prefer each builder handle its own title so we don't need the hack for empty titles on tool result messages
+    title = get_display_role(role, msg, idx)
     color = role_color(role)
 
     match role:
