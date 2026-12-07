@@ -175,7 +175,7 @@ class TraceMessageDTO:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TraceMessageDTO":
         return cls(
-            role=raw.get("role", ""),
+            role=raw.get("role", "").lower(),
             content=raw.get("content"),
             tool_calls=raw.get("tool_calls") or [],
             tool_call_id=raw.get("tool_call_id"),
@@ -1549,7 +1549,7 @@ def is_model_input(role: str) -> bool:
 
 def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict[str, Any]], *, full_width: bool = False):
     msg = deepcopy(msg)  # some builders progressively strip key/value pairs off msg.raw and then use a final generic dump for the rest, so clone first so we don't wipe out the message that we might need to use elsewhere
-    role = msg.role.lower()
+    role = msg.role
     # TBH I'd prefer each builder handle its own title so we don't need the hack for empty titles on tool result messages
     title = get_message_title(role, msg, idx)
     color = role_color(role)
