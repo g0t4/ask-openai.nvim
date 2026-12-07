@@ -1510,7 +1510,7 @@ def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
     return root
 
 
-def get_display_role(role: str, msg: TraceMessageDTO, idx: int) -> str:
+def get_message_title(role: str, msg: TraceMessageDTO, idx: int) -> str:
     """Build the full header title for the message."""
     role_lower = role.lower()
     if role_lower == "tool":
@@ -1551,7 +1551,7 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
     msg = deepcopy(msg)  # some builders progressively strip key/value pairs off msg.raw and then use a final generic dump for the rest, so clone first so we don't wipe out the message that we might need to use elsewhere
     role = msg.role.lower()
     # TBH I'd prefer each builder handle its own title so we don't need the hack for empty titles on tool result messages
-    title = get_display_role(role, msg, idx)
+    title = get_message_title(role, msg, idx)
     color = role_color(role)
 
     match role:
