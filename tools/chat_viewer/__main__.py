@@ -637,6 +637,7 @@ def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
         if backend:
             raw_message["backend"] = backend
 
+    # TODO would be better to reformat to use the metadata object directly me thinks! now that I have cut over to JSONL for new traces I can use this new format as primary and drop supporting old traces (or add adapters for those, not this)
     if "model" in response:
         raw_message["model"] = response.get("model")
 
