@@ -57,7 +57,7 @@ def construct_message_panel(
     full_width: bool = False,
     min_panel_width: int = 50,
     borderless: bool = False,
-) -> None:
+) -> Align:
     """Render a single message as an aligned panel for a chat-like layout.
 
     User messages are right-aligned, everything else left-aligned. The panel is
