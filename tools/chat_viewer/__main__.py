@@ -636,6 +636,10 @@ def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
         backend = response.get("backend") or metadata.get("backend")
         if backend:
             raw_message["backend"] = backend
+
+    if "model" in response:
+        raw_message["model"] = response.get("model")
+
     has_timing_data = (
         "token_usage" in response
         or "usage" in response
@@ -1505,7 +1509,7 @@ def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
     return root
 
 
-def get_display_role(role: str) -> str:
+def get_display_role(role: str, msg: TraceMessageDTO) -> str:
     """Get the display role label for the message title."""
     role_lower = role.lower()
     if role_lower == "user_raw":
@@ -1514,6 +1518,8 @@ def get_display_role(role: str) -> str:
         return "COMPLETION"
     if role_lower == "tool":
         return "TOOL RESULT"
+    if role_lower == "assistant":
+        return msg.raw.get("model") or "ASSISTANT"
     return role.upper()
 
 
@@ -1534,7 +1540,7 @@ def is_model_input(role: str) -> bool:
 def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict[str, Any]], *, full_width: bool = False):
     msg = deepcopy(msg)  # some builders progressively strip key/value pairs off msg.raw and then use a final generic dump for the rest, so clone first so we don't wipe out the message that we might need to use elsewhere
     role = msg.role.lower()
-    display_role = get_display_role(role)
+    display_role = get_display_role(role, msg)
     icon = role_icon(role)  # TODO! decide if keep icon or not
     if role == "tool":
         # Merged call+result box: no header/number — the call name + args are
