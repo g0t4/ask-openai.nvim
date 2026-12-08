@@ -84,8 +84,29 @@ finish event always arrives before the stats tail (when stats are requested).
 - `metrics` object (see Requesting metrics) on the final chunk; the final
   text may share the finish event (observed, live test).
 - With `stream_options.continuous_usage_stats`, usage rides on every chunk.
+- `system_fingerprint` nuance: stamped on the finish chunk when
+  include_usage is off; the usage chunk overrides it as the true final
+  message when on — never on content chunks.
 - Backend detection: `system_fingerprint` starts with `vllm-`; response
   header `x-inference-backend: vllm` on Wes's deployments **(local ext)**.
+
+vLLM tail ordering **(official, verified in serving code + docs)**:
+
+```
+... content/reasoning deltas ...
+[finish chunk: choices[0].finish_reason set; MAY carry the final text delta]
+[usage chunk: choices=[], usage + metrics on the SAME SSE, + fingerprint]
+data: [DONE]
+```
+
+- **`usage` and `metrics` ride the SAME final chunk** — not separate SSEs
+  (separate metadata SSEs are SGLang's pattern; don't confuse them).
+- That usage chunk is **only emitted when usage reporting is on**
+  (`stream_options.include_usage: true` or server `--enable-force-include-usage`)
+  — so without include_usage you get **no metrics at all**, even with the
+  server metrics flag enabled.
+- `--enable-force-include-usage` forces usage AND enables continuous usage
+  stats (usage on every chunk).
 
 **SGLang** **(official unless noted)**
 - Sends up to **two separate metadata chunks** at the end: an `sglext`
@@ -142,7 +163,10 @@ finish event always arrives before the stats tail (when stats are requested).
 |---|---|---|
 | `stream_options: { include_usage: true }` | all three **(official)** | `usage` on tail chunk (vLLM: empty-choices chunk; llama-server: may merge onto finish chunk) |
 | `stream_options: { continuous_usage_stats: true }` | vLLM, SGLang **(official)** | usage on every chunk (cumulative snapshots) |
-| server `--enable-per-request-metrics` | vLLM **(official)** | required server-side for `metrics`; default off |
+| server `--enable-per-request-metrics` | vLLM **(official)** | required server-side for `metrics` (default off); conflicts with `--disable-log-stats`; docs: `docs/features/per_request_metrics.md` |
+| server `--enable-force-include-usage` | vLLM **(official)** | force usage on every request (+ continuous usage stats) |
+| server `--enable-prompt-tokens-details` | vLLM **(official)** | gates `usage.prompt_tokens_details` (cached_tokens); default off |
+| server `--per-request-spec-decode-metrics {none,summary,detailed}` | vLLM **(official)** | gates `metrics.speculative_decoding` (default `none`); only meaningful with spec-dec enabled |
 | `return_spec_tokens_details: true` | SGLang **(official)** | `sglext.spec_tokens_details` |
 | `return_cached_tokens_details: true` | SGLang **(official)** | `sglext.cached_tokens_details` (server also needs `--enable-cache-report` for usage cache counts) |
 | `return_input_ids_in_sglext` / `return_output_ids_in_sglext` | SGLang **(official)** | token ids in `sglext` (also via `x-sglext-return-*-ids: 1` headers) |
@@ -168,17 +192,26 @@ Final output tokens = `completion_tokens - reasoning_tokens` (unknown when the
 reasoning split is absent or inconsistent, e.g. reasoning > output).
 
 **vLLM `metrics` (`PerRequestMetrics`, official; needs
-`--enable-per-request-metrics`):**
+`--enable-per-request-metrics` + usage reporting on):**
+
+Timestamp chain: `queued → scheduled → first_token → last_token`. Each field
+is `null` when its timestamps are unavailable; **all suppressed for `n > 1`**
+(timing describes one sequence, can't be attributed to the request — token
+usage stays accurate).
 
 | Field | Meaning |
 |---|---|
-| `time_to_first_token_ms` | TTFT (first token incl. queue+prefill) |
-| `time_to_first_content_token_ms` | TTFT ignoring reasoning tokens |
-| `generation_time_ms` | decode phase duration |
-| `queue_time_ms` | time waiting in queue |
-| `mean_itl_ms` | mean inter-token latency → output rate ≈ `1000 / mean_itl_ms` |
-| `tokens_per_second` | overall output rate (includes prefill) |
-| `speculative_decoding` | experimental: `mean_acceptance_length`, `draft_acceptance_rate`, `acceptance_histogram`, `num_spec_steps`, `num_draft_tokens`, `num_accepted_draft_tokens`, `num_spec_tokens`, `num_verified_draft_tokens` (+ per-step arrays at detailed level); null for `n > 1` |
+| `time_to_first_token_ms` | scheduled → first output token (excludes queue wait; includes prefill) |
+| `time_to_first_content_token_ms` | scheduled → first non-empty **text** (excludes reasoning/tool output); streaming only; can exceed TTFT for reasoning models; null non-streaming |
+| `generation_time_ms` | first → last output token (pure decode; excludes queue + prefill) |
+| `queue_time_ms` | queued → scheduled (scheduler wait) |
+| `mean_itl_ms` | mean inter-token latency = decode_time / (n_tokens − 1); null for single-token |
+| `tokens_per_second` | ALL generated tokens over scheduled → last token (**includes prefill** — not the reciprocal of mean_itl_ms) |
+| `speculative_decoding` | needs `--per-request-spec-decode-metrics`: `summary` = mean_acceptance_length, draft_acceptance_rate, histograms; `detailed` adds per-step arrays; only for `n == 1` |
+
+Note: `usage.prompt_tokens_details.cached_tokens` additionally needs
+`--enable-prompt-tokens-details` (default off) — absent cache counts are
+unknown, not zero.
 
 **llama-server `timings` (official):**
 
