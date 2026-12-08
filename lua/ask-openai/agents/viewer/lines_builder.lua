@@ -107,7 +107,7 @@ end
 
 ---@param text string   -- text to append; may contain newlines (will be split on \n)
 function LinesBuilder:append_content(content)
-    if content is table then
+    if type(content) == "table" then
         for _, part in ipairs(content) do
             if type(part) == "string" then
                 -- should not happen, but just in case
@@ -115,7 +115,7 @@ function LinesBuilder:append_content(content)
             elseif type(part) == "table" then
                 if part.text then
                     self:append_text(part.text)
-                else if part.image_url then
+                elseif part.image_url then
                     -- right now I don't show images in the lua trace viewer, it isn't possible but it would be nice to see that it was included by linking to it (can click to open)
                     self:append_text("image_url: " .. part.image_url)
                 end
