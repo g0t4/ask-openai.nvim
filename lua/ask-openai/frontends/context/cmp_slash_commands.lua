@@ -29,8 +29,11 @@ local slash_word_vim_pattern = [[/[-_[:alnum:].]*]]
 local CompletionItemKind = vim.lsp.protocol.CompletionItemKind
 
 -- menu icons (Nerd Font); the rest of the visual differentiation is:
---   skills:   kind=Class (CmpItemKindClass* highlight) + icon + "skill" menu text
---   others:   kind=Function (CmpItemKindFunction* highlight) + icon
+--   skills:   kind=Class   (CmpItemKindClassIcon highlight)   + icon + "skill" menu text
+--   others:   kind=Function (CmpItemKindFunctionIcon highlight) + icon
+-- kind TEXT column is hidden (kind_text = "" on every item: cmp collapses the
+-- column when all items are empty); kind itself still drives the icon's
+-- highlight group, which is what differentiates the two categories.
 local icons = {
     skill = " ",
     command = " ",
@@ -86,8 +89,14 @@ function slash_command_source:complete(params, callback)
             filterText = command,
             kind = skill and CompletionItemKind.Class or CompletionItemKind.Function,
             -- explicit icon: this cmp version only falls back to lspkind's
-            -- symbol_map (not installed here), so without this there are no icons
-            cmp = { icon = skill and icons.skill or icons.command },
+            -- symbol_map (not installed here), so without this there are no
+            -- icons. kind_text = "" hides the kind text column ("Class"/
+            -- "Function"); the "skill" annotation lives in the menu column
+            -- via labelDetails below.
+            cmp = {
+                icon = skill and icons.skill or icons.command,
+                kind_text = "",
+            },
             -- menu-column text (right side); NOTE: plain `detail` is not
             -- rendered by this cmp version, labelDetails.detail is what shows
             labelDetails = skill and { detail = "skill" } or nil,
