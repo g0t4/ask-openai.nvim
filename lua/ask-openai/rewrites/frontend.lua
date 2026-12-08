@@ -666,9 +666,10 @@ function RewriteFrontend.setup()
         vim.api.nvim_feedkeys(precanned_prompt, "m", false)
     end
 
-    vim.keymap.set({ 'n', 'v' }, '<Leader>rf', ask_agent_change_current_file, { noremap = true })
+    -- DO NOT set noremap=true b/c now that you override `:` to open history editor this is broken with noremap=true b/c I have `:` in typekeys
+    vim.keymap.set({ 'n', 'v' }, '<Leader>rf', ask_agent_change_current_file)
 
-    vim.keymap.set({ 'n', 'v' }, '<Leader>ry', retry_last_rewrite_command, { noremap = true })
+    vim.keymap.set({ 'n', 'v' }, '<Leader>ry', retry_last_rewrite_command)
 
     -- * simulations
     vim.api.nvim_create_user_command("AskRewriteSimulateInstant", simulate_instant_rewrite_command, {})
