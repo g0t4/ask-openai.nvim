@@ -59,12 +59,12 @@ local first_turn_ns_id
 local cached_files = {}
 
 --- Display a user message as a role-styled section at the end of the chat window.
----@param text string
-local function display_user_message_in_chat(text)
+---@param content string|table
+local function display_user_message_in_chat(content)
     local lines = LinesBuilder:new()
     lines:create_marks_namespace()
     lines:append_role_header("user")
-    lines:append_text(text)
+    lines:append_content(content)
     lines:append_blank_line()
     AgentsFrontend.chat_window:append_styled_lines(lines)
 end
@@ -125,7 +125,7 @@ local function display_tool_completion_in_chat(message)
         end
     else
         lines:append_line("tool")
-        lines:append_text(message.content)
+        lines:append_content(message.content)
     end
 
     lines:append_blank_line()

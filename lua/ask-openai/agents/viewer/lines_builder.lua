@@ -105,6 +105,33 @@ function LinesBuilder:append_text(text)
     vim.list_extend(self.turn_lines, lines)
 end
 
+---@param text string   -- text to append; may contain newlines (will be split on \n)
+function LinesBuilder:append_content(content)
+    if content is table then
+        for _, part in ipairs(content) do
+            if type(part) == "string" then
+                -- should not happen, but just in case
+                self:append_text(part)
+            elseif type(part) == "table" then
+                if part.text then
+                    self:append_text(part.text)
+                else if part.image_url then
+                    -- right now I don't show images in the lua trace viewer, it isn't possible but it would be nice to see that it was included by linking to it (can click to open)
+                    self:append_text("image_url: " .. part.image_url)
+                end
+            end
+        end
+        return
+    end
+    -- if not string, then warn
+    if type(content) ~= "string" then
+        vim.notify("expected content to be a string, got " .. type(content), vim.log.levels.WARN)
+        content = vim.inspect(content)
+    end
+    self:append_text(content)
+end
+
+
 ---@param lines string[]
 function LinesBuilder:append_lines(lines)
     vim.list_extend(self.turn_lines, lines)
