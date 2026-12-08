@@ -34,7 +34,6 @@ end
 
 ---@param tool_call ToolCall
 ---@return OpenAIChatCompletion_ToolResult_TxChatMessage
----@return TxChatMessage? image_message
 function TxChatMessage:tool_result(tool_call)
     -- FYI see NOTES.md for "fix" => removed `|tojson` from jinja template for message.content
 
@@ -43,16 +42,13 @@ function TxChatMessage:tool_result(tool_call)
     --   instead of a JSON string wrapping JSON-escaped text (JSON-in-JSON).
     local content, image_urls = plumbing.tool_result_content(tool_call.call_output.result)
 
-    -- vLLM's DeepSeek template drops image placeholders in tool messages.
-    -- Return a separate user message; the frontend adds it after all tool replies.
-    local image_message
+    -- FYI vllm 0.32 provides a fix for deepseek to allow role=tool + images in content list!
     if #image_urls > 0 then
-        local name = tool_call["function"] and tool_call["function"].name or "tool"
-        local content_blocks = { { type = "text", text = "Images returned by " .. name .. " (tool_call_id: " .. tool_call.id .. ")." } }
+        local content_blocks = {}
         for _, url in ipairs(image_urls) do
             content_blocks[#content_blocks + 1] = { type = "image_url", image_url = { url = url } }
         end
-        image_message = TxChatMessage:user(content_blocks)
+        content = content_blocks
     end
 
     self = TxChatMessage:new(TX_MESSAGE_ROLES.TOOL, content) --[[@as OpenAIChatCompletion_ToolResult_TxChatMessage]]
@@ -75,7 +71,7 @@ function TxChatMessage:tool_result(tool_call)
     -- PRN add a way to strip these when sending to server? does it matter?
     self.progress_notifications = tool_call.progress_notifications
 
-    return self, image_message
+    return self
 end
 
 ---@param tool_call_id string
