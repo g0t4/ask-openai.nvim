@@ -211,6 +211,26 @@ describe("render", function()
         end)
     end)
 
+    describe("repo path replacement commands", function()
+        it("replaces /dotfiles with the dotfiles repo path", function()
+            local dotfiles_dir = vim.fn.expand("~/repos/github/g0t4/dotfiles")
+            local includes = prompt_parser.render("/dotfiles what is in here?")
+            assert.are_equal(dotfiles_dir .. " what is in here?", includes.rendered_prompt)
+        end)
+
+        it("replaces /ask-openai.nvim with the ask-openai.nvim repo path", function()
+            local ask_openai_dir = vim.fn.expand("~/repos/github/g0t4/ask-openai.nvim")
+            local includes = prompt_parser.render("look at /ask-openai.nvim please")
+            assert.are_equal("look at " .. ask_openai_dir .. " please", includes.rendered_prompt)
+        end)
+
+        it("treats the dot in /ask-openai.nvim literally", function()
+            -- without escaping, the "." pattern could match "ask-openaiXnvim"
+            local includes = prompt_parser.render("foo /ask-openaiXnvim bar")
+            assert.are_equal("foo /ask-openaiXnvim bar", includes.rendered_prompt)
+        end)
+    end)
+
     describe("skills", function()
         local fake_name = "fake_poo"
         skills.cached_skill_slash_commands = { fake_name }

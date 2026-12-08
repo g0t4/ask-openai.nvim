@@ -106,6 +106,14 @@ M.register_replacement_command("/cwd", function()
     return vim.fn.getcwd()
 end)
 
+M.register_replacement_command("/dotfiles", function()
+    return vim.fn.expand("~/repos/github/g0t4/dotfiles")
+end)
+
+M.register_replacement_command("/ask-openai.nvim", function()
+    return vim.fn.expand("~/repos/github/g0t4/ask-openai.nvim")
+end)
+
 --- Completion function for slash commands used by user commands.
 -- Returns a list of completions matching the lead entered.
 ---@param arglead string The current argument lead typed by the user.
