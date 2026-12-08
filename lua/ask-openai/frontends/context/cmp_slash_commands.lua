@@ -1,0 +1,104 @@
+-- Insert-mode slash command completion for the AskAgentInput buffer via nvim-cmp.
+--
+-- The plugin supplies:
+--   * a cmp source ("ask_openai_slash_commands") that reuses
+--     prompt_parser.SlashCommandCompletion (static + replacement + skill commands)
+--   * buffer-local cmp config applied whenever the AskAgentInput buffer is entered
+--
+-- The user config must still allow cmp to run in buffers at all, e.g. from a
+-- global `cmp.setup({ enabled = function() ... end })`, permit the AskAgentInput
+-- buffer (`global` wins over `buffer` config for `enabled` in nvim-cmp).
+--
+-- FYI nvim-cmp is an optional dependency: everything degrades gracefully when
+-- it is not installed.
+
+local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
+
+local M = {}
+
+M.source_name = "ask_openai_slash_commands"
+
+-- Lua pattern: matches "/yanks", "/ask-openai.nvim", "/WIP_template", and a bare "/"
+local slash_word_lua_pattern = "/[%w._-]*"
+-- Vim (very-magic) regex for the SAME word: cmp wraps get_keyword_pattern()
+-- result in `\%(<pattern>\)\m$` to compute the completion offset, so a Lua
+-- pattern here silently breaks completion (offset == cursor.col => no items).
+local slash_word_vim_pattern = [[/[-_[:alnum:].]*]]
+
+---@type cmp.Source
+local slash_command_source = {}
+
+function slash_command_source.new()
+    return setmetatable({}, { __index = slash_command_source })
+end
+
+--- exposed for tests (the raw cmp.Source implementation)
+M.source = slash_command_source
+
+function slash_command_source:get_keyword_pattern()
+    return slash_word_vim_pattern
+end
+
+---@param params cmp.CompleteParams
+---@param callback fun(items: cmp.Item[])
+function slash_command_source:complete(params, callback)
+    -- only offer candidates once the user has typed "/" (avoids a full-list
+    -- popup on every keystroke while the buffer has no slash prefix yet)
+    local slash_word = params.context.cursor_before_line:match(slash_word_lua_pattern .. "$")
+    if not slash_word then
+        callback({})
+        return
+    end
+
+    local line = params.context.cursor_before_line .. params.context.cursor_after_line
+    local cursorpos = #params.context.cursor_before_line + 1
+    local commands = prompt_parser.SlashCommandCompletion(slash_word, line, cursorpos)
+    -- SlashCommandCompletion iterates tables with pairs() (unordered);
+    -- sort so the menu is stable between keystrokes
+    table.sort(commands)
+
+    local items = {}
+    for _, command in ipairs(commands) do
+        table.insert(items, {
+            label = command,
+            -- keep the leading "/" so inserting replaces the typed prefix
+            word = command,
+            filterText = command,
+            kind = vim.lsp.protocol.CompletionItemKind.Function,
+        })
+    end
+    callback(items)
+end
+
+--- Register the cmp source and apply buffer-local cmp config to AskAgentInput.
+--- Safe to call when nvim-cmp is not installed (no-op).
+function M.setup()
+    local ok, cmp = pcall(require, "cmp")
+    if not ok then
+        return
+    end
+
+    cmp.register_source(M.source_name, slash_command_source)
+
+    -- BufWinEnter/BufEnter patterns match the buffer NAME; AskAgentInput is the
+    -- buffer name set in UserInputWindow (a reused scratch buffer, so this fires
+    -- on every open, not just the first).
+    vim.api.nvim_create_autocmd({ "BufWinEnter", "BufEnter" }, {
+        pattern = "AskAgentInput",
+        callback = function()
+            -- re-check: cmp is lazy-loaded in user configs, so it may only be
+            -- available now (or never, if the user drops the dependency)
+            local cmp_ok, cmp_mod = pcall(require, "cmp")
+            if not cmp_ok then
+                return
+            end
+            cmp_mod.setup.buffer({
+                sources = {
+                    { name = M.source_name },
+                },
+            })
+        end,
+    })
+end
+
+return M
