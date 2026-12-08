@@ -1097,7 +1097,7 @@ def build_tool_result_message(
     if not rendered and not build_mcp_tool_result(output, content):
         if func_name != "inspect_video":
             content_root.add("[yellow bold]⚠️ UNRECOGNIZED RESULT TYPE[/]")
-        output.add(_pretty_no_truncate(content))
+        output.list_key_value_pairs(content)
 
     if output is not root and output.children:
         root.add(ToolResultOutput(output))
