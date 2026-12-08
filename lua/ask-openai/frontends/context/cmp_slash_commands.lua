@@ -13,6 +13,7 @@
 -- it is not installed.
 
 local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
+local skills = require("ask-openai.frontends.skills")
 
 local M = {}
 
@@ -24,6 +25,24 @@ local slash_word_lua_pattern = "/[%w._-]*"
 -- result in `\%(<pattern>\)\m$` to compute the completion offset, so a Lua
 -- pattern here silently breaks completion (offset == cursor.col => no items).
 local slash_word_vim_pattern = [[/[-_[:alnum:].]*]]
+
+local CompletionItemKind = vim.lsp.protocol.CompletionItemKind
+
+-- menu icons (Nerd Font); the rest of the visual differentiation is:
+--   skills:   kind=Class (CmpItemKindClass* highlight) + icon + "skill" menu text
+--   others:   kind=Function (CmpItemKindFunction* highlight) + icon
+local icons = {
+    skill = " ",
+    command = " ",
+}
+
+---@param command string slash command including the leading "/"
+---@return boolean
+local function is_skill_command(command)
+    -- skills are registered by bare name (no leading "/"), see skills.get_skill_slash_commands
+    local skill_name = command:sub(2)
+    return vim.tbl_contains(skills.get_skill_slash_commands(), skill_name)
+end
 
 ---@type cmp.Source
 local slash_command_source = {}
@@ -59,12 +78,19 @@ function slash_command_source:complete(params, callback)
 
     local items = {}
     for _, command in ipairs(commands) do
+        local skill = is_skill_command(command)
         table.insert(items, {
             label = command,
             -- keep the leading "/" so inserting replaces the typed prefix
             word = command,
             filterText = command,
-            kind = vim.lsp.protocol.CompletionItemKind.Function,
+            kind = skill and CompletionItemKind.Class or CompletionItemKind.Function,
+            -- explicit icon: this cmp version only falls back to lspkind's
+            -- symbol_map (not installed here), so without this there are no icons
+            cmp = { icon = skill and icons.skill or icons.command },
+            -- menu-column text (right side); NOTE: plain `detail` is not
+            -- rendered by this cmp version, labelDetails.detail is what shows
+            labelDetails = skill and { detail = "skill" } or nil,
         })
     end
     callback(items)

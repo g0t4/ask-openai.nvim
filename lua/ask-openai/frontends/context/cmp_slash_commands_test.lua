@@ -1,6 +1,8 @@
 require('ask-openai.helpers.testing')
 local cmp_slash_commands = require("ask-openai.frontends.context.cmp_slash_commands")
+local skills = require("ask-openai.frontends.skills")
 local describe = require("devtools.tests.describe")
+local CompletionItemKind = vim.lsp.protocol.CompletionItemKind
 
 ---@param cursor_before_line string
 ---@param cursor_after_line? string
@@ -26,7 +28,27 @@ local function labels(items)
     return result
 end
 
+local function item_by_label(items, label)
+    for _, item in ipairs(items) do
+        if item.label == label then
+            return item
+        end
+    end
+    return nil
+end
+
 describe("cmp slash commands source", function()
+    local previous_skills
+
+    before_each(function()
+        previous_skills = skills.cached_skill_slash_commands
+        skills.cached_skill_slash_commands = { "my_skill" }
+    end)
+
+    after_each(function()
+        skills.cached_skill_slash_commands = previous_skills
+    end)
+
     it("offers static commands for a bare slash", function()
         local result = labels(complete_items("/"))
         assert.is_true(vim.tbl_contains(result, "/cwd"), "missing /cwd in " .. vim.inspect(result))
@@ -57,5 +79,19 @@ describe("cmp slash commands source", function()
         for _, candidate in ipairs(result) do
             assert.is_true(candidate:match("^/dot") ~= nil, "unexpected candidate " .. candidate)
         end
+    end)
+
+    it("differentiates skill commands from other injections", function()
+        local skill_item = item_by_label(complete_items("/my"), "/my_skill")
+        assert.is_not_nil(skill_item, "missing /my_skill")
+        assert.are_equal(CompletionItemKind.Class, skill_item.kind)
+        assert.are_equal(" ", skill_item.cmp.icon)
+        assert.are_equal("skill", skill_item.labelDetails.detail)
+
+        local command_item = item_by_label(complete_items("/cwd"), "/cwd")
+        assert.is_not_nil(command_item)
+        assert.are_equal(CompletionItemKind.Function, command_item.kind)
+        assert.are_equal(" ", command_item.cmp.icon)
+        assert.is_nil(command_item.labelDetails)
     end)
 end)
