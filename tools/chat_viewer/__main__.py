@@ -653,8 +653,6 @@ def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
         rich.print(record)
         return raw_message
 
-    is_langchain = "token_usage" in response
-
     # FYI metadata["usage"] is langchain's mapping if it was a langchain client (not original openai formatted usage)
     # langchain takes openai's `usage` and returns it under `response.token_usage`
     # likewise `metrics` is put under `response.metrics` (not renamed in this case)
