@@ -608,6 +608,12 @@ def get_model_name_from_jsonl_messages(records) -> str | None:
 
 def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
     raw_message = record.get("message")
+
+    # # TODO move away from hiding record's metadata too:
+    # # TODO either copy it here or restructure the inner format to TraceRecord and not just a TraceMessageDto
+    #   TODO and then have the legacy trace format map to the record style instead of right now where jsonl records are mapped to legacy format-ish
+    # raw_message["metadata"] = record.get("metadata", {}) # append metadata to all records now
+
     if raw_message["role"] != "assistant":
         # no warnings, cuz no timing :)
         return raw_message
