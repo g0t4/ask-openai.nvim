@@ -1,7 +1,41 @@
+require('ask-openai.helpers.testing')
 local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
 local skills = require("ask-openai.frontends.skills")
-require('ask-openai.helpers.testing')
 local describe = require("devtools.tests.describe")
+
+describe("SlashCommandCompletion", function()
+    local previous_skills
+
+    before_each(function()
+        previous_skills = skills.cached_skill_slash_commands
+        skills.cached_skill_slash_commands = { "review-tests", "review.lua", "other-skill" }
+    end)
+
+    after_each(function()
+        skills.cached_skill_slash_commands = previous_skills
+    end)
+
+    it("matches slash-prefixed skill names", function()
+        local result = prompt_parser.SlashCommandCompletion("/rev", "AskAgent /rev", 13)
+        assert.same({ "/review-tests", "/review.lua" }, result)
+        assert.same({ "/review-tests" },
+            prompt_parser.SlashCommandCompletion("/review-tests", "AskAgent /review-tests", 22))
+    end)
+
+    it("treats pattern characters in the prefix literally", function()
+        assert.same({ "/review.lua" },
+            prompt_parser.SlashCommandCompletion("/review.", "AskAgent /review.", 17))
+    end)
+
+    it("includes skills alongside static and replacement commands", function()
+        for _, lead in ipairs({ "", "/" }) do
+            local result = prompt_parser.SlashCommandCompletion(lead, "AskAgent " .. lead, 10 + #lead)
+            for _, candidate in ipairs({ "/review-tests", "/other-skill", "/low", "/cwd" }) do
+                assert.is_true(vim.tbl_contains(result, candidate), "missing " .. candidate)
+            end
+        end
+    end)
+end)
 
 describe("class ParseIncludes", function()
     it("new returns object with get_reasoning_level() function", function()

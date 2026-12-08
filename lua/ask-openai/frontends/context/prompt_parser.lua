@@ -133,8 +133,9 @@ function M.SlashCommandCompletion(arglead, cmdline, cursorpos)
     -- * add skill prompts
     -- FYI first load will happen on first completion, s/b fine for slight delay
     for _, cmd in ipairs(skills.get_skill_slash_commands()) do
+        cmd = "/" .. cmd
         if cmd:find('^' .. escaped) then
-            table.insert(result, "/" .. cmd)
+            table.insert(result, cmd)
         end
     end
     return result
