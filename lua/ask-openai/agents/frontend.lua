@@ -1365,35 +1365,35 @@ function AgentsFrontend.setup()
         desc = "Check the model server (/v1/models) and notify the result"
     })
     -- * prefill argument combos:
-    vim.keymap.set('n', '<Leader>a', ':AskAgent ', { noremap = true })
-    vim.keymap.set('v', '<Leader>a', ':<C-u>AskAgent /selection ', { noremap = true })
+    vim.keymap.set('n', '<Leader>a', ':AskAgent ')
+    vim.keymap.set('v', '<Leader>a', ':<C-u>AskAgent /selection ')
     -- * /file
     -- TODO <leader>af => follow up in chat window, need to pick smth new here:
-    vim.keymap.set('n', '<Leader>qf', ':AskAgent /file ', { noremap = true })
-    vim.keymap.set('v', '<Leader>qf', ':<C-u>AskAgent /selection /file ', { noremap = true })
+    vim.keymap.set('n', '<Leader>qf', ':AskAgent /file ')
+    vim.keymap.set('v', '<Leader>qf', ':<C-u>AskAgent /selection /file ')
     -- * /tools
-    vim.keymap.set('n', '<Leader>at', ':<C-u>AskAgent /tools ', { noremap = true })
-    vim.keymap.set('v', '<Leader>at', ':<C-u>AskAgent /selection /tools ', { noremap = true })
+    vim.keymap.set('n', '<Leader>at', ':<C-u>AskAgent /tools ')
+    vim.keymap.set('v', '<Leader>at', ':<C-u>AskAgent /selection /tools ')
     -- FYI also qt... see which you prefer? a/q first
-    vim.keymap.set('n', '<Leader>qt', ':<C-u>AskAgent /tools ', { noremap = true })
-    vim.keymap.set('v', '<Leader>qt', ':<C-u>AskAgent /selection /tools ', { noremap = true })
+    vim.keymap.set('n', '<Leader>qt', ':<C-u>AskAgent /tools ')
+    vim.keymap.set('v', '<Leader>qt', ':<C-u>AskAgent /selection /tools ')
 
     --  * review outstanding changes
     --  FYI this smacks of inserting pre-canned prompts with a /prompt slash command?
-    vim.keymap.set({ 'n', 'v' }, '<leader>ard', ':<C-u>AskAgent /tools can you review my outstanding git changes', { noremap = true })
+    vim.keymap.set({ 'n', 'v' }, '<leader>ard', ':<C-u>AskAgent /tools can you review my outstanding git changes')
 
-    vim.keymap.set('n', '<leader>aa', AgentsFrontend.abort_request, { noremap = true })
-    vim.keymap.set('n', '<leader>ai', AgentsFrontend.interrupt_agent, { noremap = true, desc = 'interrupt the agent mid-completion and deliver queued messages' })
-    vim.keymap.set('n', '<leader>ac', ':<C-u>:AskAgent /tools /norag /coordinator ', { noremap = true })
-    vim.keymap.set('n', '<leader>al', AgentsFrontend.clear_chat_command, { noremap = true })
-    vim.keymap.set('n', '<leader>ao', AgentsFrontend.ensure_chat_window_is_open, { noremap = true })
-    vim.keymap.set('n', '<leader>au', function() AgentsFrontend.ensure_user_input_window_is_open(true) end, { noremap = true, desc = 'open/focus the user message input box' })
-    vim.keymap.set('n', '<leader>as', AgentsFrontend.check_model_command, { noremap = true, desc = 'Check model server /v1/models' })
+    vim.keymap.set('n', '<leader>aa', AgentsFrontend.abort_request)
+    vim.keymap.set('n', '<leader>ai', AgentsFrontend.interrupt_agent, { desc = 'interrupt the agent mid-completion and deliver queued messages' })
+    vim.keymap.set('n', '<leader>ac', ':<C-u>:AskAgent /tools /norag /coordinator ')
+    vim.keymap.set('n', '<leader>al', AgentsFrontend.clear_chat_command)
+    vim.keymap.set('n', '<leader>ao', AgentsFrontend.ensure_chat_window_is_open)
+    vim.keymap.set('n', '<leader>au', function() AgentsFrontend.ensure_user_input_window_is_open(true) end, { desc = 'open/focus the user message input box' })
+    vim.keymap.set('n', '<leader>as', AgentsFrontend.check_model_command, { desc = 'Check model server /v1/models' })
     -- * long-trace buffer simulation (replicate chat window lag; watch it live)
     vim.keymap.set('n', '<leader>abs', function()
         require('ask-openai.agents.viewer.buffers_integration_tests').run_simulation()
-    end, { noremap = true, desc = 'run long-trace buffer simulation in a chat window' })
-    vim.keymap.set('n', '<leader>ar', function() require("ask-openai.agents.viewer.session_restore_list"):open() end, { noremap = true })
+    end, { desc = 'run long-trace buffer simulation in a chat window' })
+    vim.keymap.set('n', '<leader>ar', function() require("ask-openai.agents.viewer.session_restore_list"):open() end)
 
     vim.api.nvim_create_user_command("AskDumpAgentTrace", ask_dump_agent_trace_command, {})
 
