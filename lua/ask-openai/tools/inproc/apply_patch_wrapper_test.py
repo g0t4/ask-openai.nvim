@@ -79,7 +79,7 @@ def test_restores_missing_begin_before_file_operation(monkeypatch, operation):
 
 @pytest.mark.parametrize("patch", [
     "*** Begin Patch\n*** Delete File: foo\n*** End Patch",
-    "*** Update File: foo\n@@\n-old\n+new",
+    "*** Begin Patch\n*** Update File: foo\n@@\n-old\n+new",
     "*** Update File: \n*** End Patch",
     "comment\n*** Update File: foo\n*** End Patch",
     "+*** Update File: foo\n*** End Patch",
@@ -109,3 +109,13 @@ def test_multi_patch_stops_on_first_rejected_block(monkeypatch):
         "*** Begin Patch\n" + first, second,
     ]
     assert all(call.kwargs["check"] for call in run.call_args_list)
+
+@pytest.mark.parametrize("ending", ["", "\n"])
+def test_wraps_bare_multi_file_body_without_changing_hunks(monkeypatch, ending):
+    body = "*** Add File: a\n+*** End Patch\n+\n*** Update File: b\n@@\n-old\n+new"
+    monkeypatch.setattr(sys, "stdin", StringIO(body + ending))
+    monkeypatch.setattr(sys, "argv", ["apply_patch_wrapper.py"])
+    run = Mock()
+    monkeypatch.setattr(apply_patch_wrapper.subprocess, "run", run)
+    apply_patch_wrapper.main()
+    assert run.call_args.kwargs["input"] == "*** Begin Patch\n" + body + "\n*** End Patch\n"
