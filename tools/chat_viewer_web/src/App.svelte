@@ -2,13 +2,16 @@
 <script lang="ts">
   import type { Message, ResponseStats } from './lib/types'
   import { parseTraceText } from './lib/trace-parse'
+  import { isEditPredictionPrompt } from './lib/edit-alignment'
   import { scrollToHash, setupHashListener } from './lib/hash-nav'
   import { getTimestampInfo } from './lib/timestamp-utils'
+  import { extractContent } from './lib/types'
   import MessageView from './components/MessageView.svelte'
   import FileBrowser from './components/FileBrowser.svelte'
   import GitHubBrowser from './components/GitHubBrowser.svelte'
   import LocalBrowser from './components/LocalBrowser.svelte'
   import FimPreview from './components/FimPreview.svelte'
+  import EditPredictionPreview from './components/EditPredictionPreview.svelte'
   import RewritePreview from './components/RewritePreview.svelte'
   import ModelInfo from './components/ModelInfo.svelte'
   import TimingsSummary from './components/TimingsSummary.svelte'
@@ -74,8 +77,13 @@
   })
 
   // Detect if this is a FIM trace and extract data for preview
+  //   Edit Predictions replaced FIM: its prompts are handled by editData instead
+  const isEditPrediction = $derived.by(
+    () => pageTitle === ':AskPredict' && messages.some(msg => msg.role === 'user' && isEditPredictionPrompt(extractContent(msg)))
+  )
+
   const fimData = $derived.by(() => {
-    if (pageTitle !== ':AskPredict' || messages.length === 0) return null
+    if (pageTitle !== ':AskPredict' || isEditPrediction || messages.length === 0) return null
 
     // Find the last user message (actual prompt, not RAG context)
     const lastUserMessage = messages.findLast(msg => msg.role === 'user')
@@ -110,6 +118,20 @@
     return {
       userMessage: content,
       assistantResponse: assistantContent.trim()
+    }
+  })
+
+  // Edit Predictions: the completion is an anchored edit of the code shown, so the
+  // preview aligns it (see lib/edit-alignment) rather than splicing it at the marker
+  const editPrediction = $derived.by(() => {
+    if (!isEditPrediction) return null
+    const userMessage = messages.findLast(msg => msg.role === 'user' && isEditPredictionPrompt(extractContent(msg)))
+    if (!userMessage) return null
+    const assistantMessage = messages.find(msg => msg.role === 'assistant')
+    if (!assistantMessage) return null
+    return {
+      userMessage: extractContent(userMessage),
+      assistantResponse: extractContent(assistantMessage).trim()
     }
   })
 
@@ -315,7 +337,9 @@ async function loadTrace(url: string) {
         responseStats={messages.some(msg => msg.role === 'assistant' && formatResponseStats(msg).length) ? null : modelInfo.responseStats} />
     {/if}
 
-    {#if fimData}
+    {#if editPrediction}
+      <EditPredictionPreview userMessage={editPrediction.userMessage} assistantResponse={editPrediction.assistantResponse} />
+    {:else if fimData}
       <FimPreview userMessage={fimData.userMessage} assistantResponse={fimData.assistantResponse} />
     {/if}
 

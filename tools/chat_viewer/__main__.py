@@ -40,6 +40,12 @@ from tools.chat_viewer.run_bash_formatter import commandline_equivalent_for_argv
 from tools.chat_viewer.xonsh_formatter import parse_run_xonsh_arguments
 from tools.chat_viewer.timings import AssistantMessageTimingsDTO, parse_timings_from_message, format_stats_line
 from tools.chat_viewer.timing_utils import parse_tool_call_timings
+from tools.chat_viewer.edit_prediction import (
+    CONTEXT_LINES,
+    extract_cursor_code_block,
+    find_edit_prediction,
+    is_edit_prediction_prompt,
+)
 from tools.chat_viewer.theme import (
     header_bar,
     role_color,
@@ -270,7 +276,12 @@ def print_fim_diff(prompt: str, completion: str) -> None:
     parsed = parse_fim_diff(prompt, completion)
     if not parsed:
         return
-    # TODO differentiate Edit Prediction from FIM completion
+
+    # Edit Predictions replaced the FIM contract: the completion is an anchored
+    # edit of the code shown, not text filling a hole at the cursor.
+    if is_edit_prediction_prompt(prompt):
+        print_edit_prediction_diff(prompt, completion)
+        return
 
     # Limit context to last 10 lines before and first 10 lines after
     CONTEXT_LINES = 10
@@ -295,6 +306,54 @@ def print_fim_diff(prompt: str, completion: str) -> None:
     # completions are always INSERTIONS only... so just mark it as green! no need to run a diff
     final_text = Text(prefix) + Text(completion, style="bold italic green") + Text(suffix)
     root.add(final_text)
+    root.blank_line()
+    _console.print(root)
+
+
+def print_edit_prediction_diff(prompt: str, completion: str) -> None:
+    """Print an Edit Predictions suggestion as an anchored edit of the code shown.
+
+    Unlike a FIM completion (an insertion at the cursor), the model leads with a
+    verbatim anchor line and its edit may *replace* lines, so the TLDR shows the
+    lines being replaced (red) against the suggested ones (green).
+    """
+    _console.print(header_bar("TLDR - EDIT PREDICTION", "green", _console.width))
+    root = TreeWrapper.hidden_root()
+
+    alignment = find_edit_prediction(prompt, completion)
+    extracted = extract_cursor_code_block(prompt)
+    if alignment is None or extracted is None:
+        root.add_with_markup("[yellow] • no anchor matched the code shown, so the suggestion is not aligned[/]")
+        root.add(Text(completion, style="bold italic green"))
+        root.blank_line()
+        _console.print(root)
+        return
+
+    buffer_lines, _cursor_line, _cursor_col = extracted
+    edit_start = alignment.insert_line
+    # A pure insertion replaces nothing, so both ends of the old span are the same line
+    edit_end = alignment.replace_end_line if alignment.replaces_lines else edit_start
+
+    omitted_before = max(edit_start - CONTEXT_LINES, 0)
+    for line in buffer_lines[omitted_before:edit_start]:
+        root.add(Text(f"  {line}", style="dim"))
+    if omitted_before > 0:
+        root.add_with_markup(f"[dim] • {omitted_before} lines of context omitted above[/]")
+
+    if alignment.replaces_lines:
+        for line in buffer_lines[edit_start:edit_end]:
+            root.add(Text(f"- {line}", style="red"))
+    for line in alignment.insertion_lines:
+        root.add(Text(f"+ {line}", style="bold green"))
+    if alignment.replaces_lines and not alignment.insertion_lines:
+        root.add_with_markup("[dim] • the suggestion deletes the lines above[/]")
+
+    omitted_after = len(buffer_lines) - (edit_end + CONTEXT_LINES)
+    for line in buffer_lines[edit_end : edit_end + CONTEXT_LINES]:
+        root.add(Text(f"  {line}", style="dim"))
+    if omitted_after > 0:
+        root.add_with_markup(f"[dim] • {omitted_after} lines of context omitted below[/]")
+
     root.blank_line()
     _console.print(root)
 

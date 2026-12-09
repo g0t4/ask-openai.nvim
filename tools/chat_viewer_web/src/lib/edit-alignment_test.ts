@@ -1,0 +1,76 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  CURSOR_IS_HERE,
+  align,
+  extractCursorCodeBlock,
+  findEditPrediction,
+  isEditPredictionPrompt,
+  replacesLines,
+  stripFences
+} from './edit-alignment.ts'
+
+const BUFFER = ['def helper():', '    return 1', '    x = 1', 'def after():', '    return 2']
+
+function promptWith(cursorLine: string): string {
+  const lines = [...BUFFER]
+  lines[2] = cursorLine
+  return `Please suggest an edit to the following code.\n\n\`\`\`py\n${lines.join('\n')}\n\`\`\`\n`
+}
+
+test('stripFences drops wrapper noise but keeps real blanks', () => {
+  assert.deepEqual(stripFences(['```py', 'a', 'b', '```']), ['a', 'b'])
+  // no closing fence: those trailing blanks may be real content
+  assert.deepEqual(stripFences(['a', '', '']), ['a', '', ''])
+  assert.deepEqual(stripFences(['```py', 'a', '']), ['a', ''])
+})
+
+test('isEditPredictionPrompt distinguishes it from FIM', () => {
+  assert.ok(isEditPredictionPrompt(promptWith(`    x = 1${CURSOR_IS_HERE}`)))
+  assert.ok(!isEditPredictionPrompt('fill in the middle <|fim_middle|> here'))
+})
+
+test('extractCursorCodeBlock reports the cursor position', () => {
+  const extracted = extractCursorCodeBlock(promptWith(`    x = 1${CURSOR_IS_HERE}`))!
+  // the marker is stripped from the code, so the cursor sits at the line's end
+  assert.deepEqual(extracted.bufferLines, BUFFER)
+  assert.equal(extracted.cursorLine, 2)
+  assert.equal(extracted.cursorCol, '    x = 1'.length)
+})
+
+test('a completion replacing a line reports the replaced span', () => {
+  const alignment = align('    return 1\n    x = 42\n    y = 7\ndef after():', BUFFER, 2, '    x = 1'.length)!
+  assert.equal(alignment.anchorLine, 1)
+  assert.deepEqual(alignment.insertionLines, ['    x = 42', '    y = 7'])
+  assert.ok(replacesLines(alignment))
+  assert.equal(alignment.insertLine, 2)
+  assert.equal(alignment.replaceEndLine, 3)
+})
+
+test('an unchanged completion replaces nothing', () => {
+  const alignment = align('    return 1\n    x = 1\ndef after():', BUFFER, 2, 0)!
+  assert.deepEqual(alignment.insertionLines, [])
+  assert.ok(!replacesLines(alignment))
+})
+
+test('an anchor on the cursor line edits mid-line', () => {
+  const alignment = align('    x = 1\n    y = 2\ndef after():', ['    x = 1', 'def after():'], 0, 4)!
+  assert.equal(alignment.anchorLine, 0)
+  assert.equal(alignment.insertLine, 0)
+  assert.equal(alignment.insertCol, 4)
+})
+
+test('an unaligned completion returns null', () => {
+  assert.equal(align('totally different code\nthat matches nothing', BUFFER, 2, 0), null)
+})
+
+test('a fenced completion aligns the same way', () => {
+  const fenced = '```\n    return 1\n    x = 42\ndef after():\n```'
+  const unfenced = '    return 1\n    x = 42\ndef after():'
+  assert.deepEqual(align(fenced, BUFFER, 2, 0), align(unfenced, BUFFER, 2, 0))
+})
+
+test('findEditPrediction needs an Edit Predictions prompt', () => {
+  assert.equal(findEditPrediction('not a prompt', 'whatever'), null)
+  assert.ok(findEditPrediction(promptWith(`    x = 1${CURSOR_IS_HERE}`), '    return 1\n    x = 42\ndef after():'))
+})
