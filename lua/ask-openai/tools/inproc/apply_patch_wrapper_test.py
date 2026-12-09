@@ -124,6 +124,7 @@ def test_wraps_bare_multi_file_body_without_changing_hunks(monkeypatch, ending):
 @pytest.mark.parametrize(("begin", "footer"), [
     ("*** Begin Patch\n", "*** End of Patch"),
     ("", "*** End of patch"),
+    ("", "*** End of Patch"),
 ])
 def test_normalizes_end_of_patch_marker(monkeypatch, begin, footer):
     body = f"*** Add File: example\n+{footer}\n"
