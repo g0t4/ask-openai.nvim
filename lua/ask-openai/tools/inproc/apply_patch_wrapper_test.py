@@ -1,8 +1,7 @@
 import sys
 from io import StringIO
-from pathlib import Path
-import importlib.util
-import importlib.machinery
+from unittest.mock import Mock
+from subprocess import CalledProcessError
 
 import pytest
 import apply_patch_wrapper
@@ -30,7 +29,10 @@ def test_de_dupe_in_middle_between_multiple_patches(monkeypatch, capsys):
 
     monkeypatch.setattr(sys, "stdin", StringIO(content))
     monkeypatch.setattr(sys, "argv", ["apply_patch_wrapper.py", "--dry-run"])
+    run = Mock()
+    monkeypatch.setattr(apply_patch_wrapper.subprocess, "run", run)
     apply_patch_wrapper.main()
+    run.assert_not_called()
 
     out = capsys.readouterr().out
     assert "Found 2 patch blocks" in out
@@ -61,3 +63,49 @@ Found 2 patch blocks, running one at a time...
 """ in out
 
     # print(out)
+
+
+@pytest.mark.parametrize("operation", ["Add", "Update", "Delete"])
+def test_restores_missing_begin_before_file_operation(monkeypatch, operation):
+    patch = f"*** {operation} File: path with spaces\n*** End Patch\n"
+    monkeypatch.setattr(sys, "stdin", StringIO(patch))
+    monkeypatch.setattr(sys, "argv", ["apply_patch_wrapper.py"])
+    run = Mock()
+    monkeypatch.setattr(apply_patch_wrapper.subprocess, "run", run)
+    apply_patch_wrapper.main()
+    assert run.call_count == 1
+    assert run.call_args.kwargs["input"] == "*** Begin Patch\n" + patch
+
+
+@pytest.mark.parametrize("patch", [
+    "*** Begin Patch\n*** Delete File: foo\n*** End Patch",
+    "*** Update File: foo\n@@\n-old\n+new",
+    "*** Update File: \n*** End Patch",
+    "comment\n*** Update File: foo\n*** End Patch",
+    "+*** Update File: foo\n*** End Patch",
+])
+def test_preserves_inputs_outside_missing_begin_case(monkeypatch, patch):
+    monkeypatch.setattr(sys, "stdin", StringIO(patch))
+    monkeypatch.setattr(sys, "argv", ["apply_patch_wrapper.py"])
+    run = Mock()
+    monkeypatch.setattr(apply_patch_wrapper.subprocess, "run", run)
+    apply_patch_wrapper.main()
+    assert run.call_count == 1
+    assert run.call_args.kwargs["input"] == patch
+
+
+def test_multi_patch_stops_on_first_rejected_block(monkeypatch):
+    first = "*** Add File: a\n+a\n*** End Patch\n"
+    second = "*** Begin Patch\n*** Delete File: b\n*** End Patch\n"
+    monkeypatch.setattr(sys, "stdin", StringIO(first + second + second))
+    monkeypatch.setattr(sys, "argv", ["apply_patch_wrapper.py"])
+    run = Mock(side_effect=[None, CalledProcessError(1, "apply_patch")])
+    monkeypatch.setattr(apply_patch_wrapper.subprocess, "run", run)
+
+    with pytest.raises(CalledProcessError):
+        apply_patch_wrapper.main()
+
+    assert [call.kwargs["input"] for call in run.call_args_list] == [
+        "*** Begin Patch\n" + first, second,
+    ]
+    assert all(call.kwargs["check"] for call in run.call_args_list)

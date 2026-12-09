@@ -51,6 +51,12 @@ def main() -> None:
     #    I've noticed this with mutli Patch examples
     content = re.sub(r"(^\*\*\* End Patch$\n*){2,}", "*** End Patch\n", content, flags=re.MULTILINE)  # https://regexr.com/8j95j
 
+    # Qwen sometimes starts directly with the first file operation.
+    first_line = content.partition("\n")[0]
+    if (re.fullmatch(r"\*\*\* (?:Add|Update|Delete) File: \S.*", first_line)
+            and content.rstrip("\n").endswith("\n*** End Patch")):
+        content = "*** Begin Patch\n" + content
+
     if args.dry_run:
         import rich
         rich.print("[blue]de-dupe End Patch:[/]")
