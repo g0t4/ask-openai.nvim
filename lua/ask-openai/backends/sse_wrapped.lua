@@ -1,5 +1,17 @@
 local values = require("ask-openai.helpers.values")
 
+-- FYI this wrapper is the ONLY place that knows the shape of an SSE. That's the point:
+-- callers ask for intent (has_choice/first_choice/model/finish_reason) instead of poking
+-- at delta fields, so the shape can change (or a backend's SSE shape differ) without a
+-- hunt through parsers and frontends.
+-- TODO! we might be close to nobody needing to touch (or even know about) deltas at all:
+--   AgentsFrontend.on_parsed_data_sse no longer inspects deltas whatsoever (it just
+--   publishes/redraws whatever AccumulatedCompletion has so far - see
+--   backends/accumulated_completion.lua, which is the sole delta consumer), and
+--   has_choice() currently has no production callers (only no_choices() delegates to it).
+--   PRN if a consumer can be served entirely from AccumulatedCompletion, the delta-aware
+--   accessors can go away and SSEWrapped shrinks to "was there a chunk, and what meta
+--   came with it".
 ---@class SSEWrapped
 ---@field sse_parsed LlamaServerSSEBase
 local SSEWrapped = {}
