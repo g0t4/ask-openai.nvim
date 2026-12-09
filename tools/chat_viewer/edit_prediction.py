@@ -229,46 +229,40 @@ def find_edit_prediction(prompt: str, completion: str) -> EditAlignment | None:
     return align(completion, buffer_lines, cursor_line, cursor_col)
 
 
-# Words keep their trailing whitespace so re-joining a diff reproduces the text
-_WORD_TOKEN = re.compile(r"\S+|\s+")
+def build_edit_patch(prompt: str, completion: str, *, context_lines: int = CONTEXT_LINES) -> bytes | None:
+    """A unified diff of the code shown before → after applying the suggested edit.
 
-
-def word_diff_spans(old_text: str, new_text: str) -> list[tuple[str, str]]:
-    """Split an old → new change into ``("same" | "removed" | "added", text)`` runs.
-
-    Line-level diffs shout when an edit only tweaks a word or re-indents a line,
-    so the TLDR compares at word granularity instead.
+    The patch is shaped like what ``wes-diff`` consumes (``--- ``/``+++ `` headers
+    plus hunks) so viewers can render it through ``wes.diff`` — e.g.
+    ``wes-diff -y`` for a side-by-side view. ``None`` means the completion had no
+    anchor, so no edit could be aligned; ``b""`` means the edit changes nothing.
     """
-    old_tokens = _WORD_TOKEN.findall(old_text)
-    new_tokens = _WORD_TOKEN.findall(new_text)
-    matcher = difflib.SequenceMatcher(None, old_tokens, new_tokens, autojunk=False)
+    alignment = find_edit_prediction(prompt, completion)
+    extracted = extract_cursor_code_block(prompt)
+    if alignment is None or extracted is None:
+        return None
 
-    spans: list[tuple[str, str]] = []
+    buffer_lines, _cursor_line, _cursor_col = extracted
+    edit_start = alignment.insert_line
+    # An echo right after the anchor leaves an empty replaced span: pure insertion
+    replaces_span = alignment.replaces_lines and alignment.replace_end_line > edit_start
+    if replaces_span:
+        # A replacement swaps the span for the suggested lines
+        edit_end = alignment.replace_end_line
+        edited_lines = buffer_lines[:edit_start] + alignment.insertion_lines + buffer_lines[edit_end:]
+    elif alignment.anchor_line == edit_start:
+        # A pure insertion anchored on the cursor line lands after that line
+        # (the mid-line column is an editor detail a line diff cannot show)
+        edited_lines = buffer_lines[: edit_start + 1] + alignment.insertion_lines + buffer_lines[edit_start + 1 :]
+    else:
+        edited_lines = buffer_lines[:edit_start] + alignment.insertion_lines + buffer_lines[edit_start:]
 
-    def append(kind: str, text: str) -> None:
-        if not text:
-            return
-        if spans and spans[-1][0] == kind:
-            spans[-1] = (kind, spans[-1][1] + text)
-        else:
-            spans.append((kind, text))
-
-    for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
-        if tag == "equal":
-            append("same", "".join(old_tokens[old_start:old_end]))
-            continue
-        append("removed", "".join(old_tokens[old_start:old_end]))
-        append("added", "".join(new_tokens[new_start:new_end]))
-    return spans
-
-
-def word_diff_sides(old_text: str, new_text: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """The "was" and "now" halves of a word-level diff.
-
-    Each side keeps the words it shares with the other (dimmed by the caller) and
-    only its own changed words stand out, so both sides stay readable as code.
-    """
-    spans = word_diff_spans(old_text, new_text)
-    was = [(kind, text) for kind, text in spans if kind != "added"]
-    now = [(kind, text) for kind, text in spans if kind != "removed"]
-    return was, now
+    patch_rows = difflib.unified_diff(
+        buffer_lines,
+        edited_lines,
+        fromfile="code shown",
+        tofile="with suggestion",
+        n=context_lines,
+        lineterm="",
+    )
+    return "\n".join(patch_rows).encode("utf-8")
