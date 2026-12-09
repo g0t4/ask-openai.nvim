@@ -721,17 +721,11 @@ function AgentsFrontend.on_parsed_data_sse(sse_wrapped)
         return
     end
 
-    if sse_wrapped:has_choice() then
-        -- FYI curl backend already accumulated this chunk onto request.curl_accum
-        -- (see Curl.on_one_data_value), so the only work left here is to redraw the
-        -- streaming message; bailing out without redrawing means no tokens show up
-        -- until the completion is finished.
-        -- FYI live_trace_stream.changed is debounced/coalesced (see Publisher:changed),
-        -- so calling it per chunk is how the viewer streams partials, not a per-token cost
-        live_trace_stream.changed(trace, sse_wrapped:model())
-        update_ui_chat_viewer(trace)
-        return
-    end
+    -- FYI the curl backend already accumulated this chunk onto request.curl_accum
+    -- (see Curl.on_one_data_value), so every SSE just publishes/redraws what's
+    -- accumulated so far. Choice-less SSEs (e.g. end-of-stream timings) land here too.
+    -- FYI live_trace_stream.changed is debounced/coalesced (see Publisher:changed),
+    -- so calling it per chunk is how the viewer streams partials, not a per-token cost
     live_trace_stream.changed(trace, sse_wrapped:model())
     update_ui_chat_viewer(trace)
 end
