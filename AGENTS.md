@@ -9,3 +9,12 @@ Use pytest's normal discovery for the default suite.
 Put Lua tests next to their modules as `<module>_test.lua`. Run them with `make tests`.
 Run live integration cases explicitly with `pytest -m integration`.
 Use `<module>_test.ts` for TypeScript tests. Run web viewer tests with `npm test` from `tools/chat_viewer_web`.
+
+# Model output whitespace is syntax
+
+Never `.trim()` (or strip) model completions/prompts before aligning, splicing, or diffing them. In the
+Edit Predictions / FIM pipelines, leading whitespace *is* the code: anchor matching is exact-line, and a
+trimmed completion loses its anchor's indent and silently aligns to the wrong line (or looks like a no-op
+edit). Trailing whitespace splices into the hole verbatim too. If trimming seems needed for display, do it
+at the render edge, never on the data the alignment consumes. (See the 1796695530 trace bug: web viewer
+reported a real edit as "identical to the code shown" after `.trim()` broke the anchor.)
