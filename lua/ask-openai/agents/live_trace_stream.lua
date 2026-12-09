@@ -1,5 +1,3 @@
-local log = require("devtools.logs.logger").universal()
-
 -- Local, one-way trace subscription. The agent never waits for a viewer.
 local uv = vim.uv or vim.loop
 local M = {}
@@ -49,13 +47,11 @@ function Publisher:start()
 end
 
 local function partial_message(accumulated_message)
+    -- Renders the in-flight (still streaming) accumulation as a message so the viewer
+    -- can show partial output. `accumulated_message` is the request's AccumulatedCompletion
+    -- (request.curl_accum), which the curl backend accumulates chunk by chunk.
     local result = { role = accumulated_message.role or "assistant", content = accumulated_message.content or "",
         reasoning_content = accumulated_message.reasoning_content, _partial = true }
-    -- NO FUCKING IDEA WHAT THE FUCK THIS IS DOING.. there is no FUCKING last_sse here
-    --  sorrry you cannot accumuluate without it...
-    --  FIX THIS FUCKING SHIT before you wire up stats via metadata... or is it already ready here?
-    --  where in the fuck did accumulated_message come from ultimately?
-    log:error("is accumulated_message, does it have metadata at some point? if so add that back without accumulating")
     result.tool_calls = {}
     for _, call in ipairs(accumulated_message.tool_calls or {}) do
         result.tool_calls[#result.tool_calls + 1] = { id = call.id, type = call.type or "function",
