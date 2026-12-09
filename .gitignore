@@ -313,6 +313,10 @@ var/
 wheels/
 share/python-wheels/
 *.egg-info/
+
+# The chat viewer web's TS sources live under src/lib; the lib/ rule above is
+# for C/Python build artifacts
+!tools/chat_viewer_web/src/lib/
 .installed.cfg
 *.egg
 MANIFEST

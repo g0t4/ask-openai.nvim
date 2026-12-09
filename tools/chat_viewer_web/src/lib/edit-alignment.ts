@@ -178,3 +178,66 @@ export function findEditPrediction(prompt: string, completion: string): EditAlig
   if (!extracted) return null
   return align(completion, extracted.bufferLines, extracted.cursorLine, extracted.cursorCol)
 }
+
+/** "ed" range format per the diff spec: length 1 omits the count, empty ranges step back one line. */
+function formatRange(start: number, count: number): string {
+  if (count === 1) return `${start + 1}`
+  const beginning = count === 0 ? start : start + 1
+  return `${beginning},${count}`
+}
+
+/**
+ * A unified diff of the code shown before → after applying the suggested edit.
+ *
+ * The patch is shaped like what `wes-diff` consumes (`--- `/`+++ ` headers plus
+ * hunks) so viewers can render it through the ported wes-diff side-by-side
+ * renderer. `null` means the completion had no anchor, so no edit could be
+ * aligned; `''` means the edit changes nothing.
+ */
+export function buildEditPatch(prompt: string, completion: string, contextLines = CONTEXT_LINES): string | null {
+  const alignment = findEditPrediction(prompt, completion)
+  const extracted = extractCursorCodeBlock(prompt)
+  if (!alignment || !extracted) return null
+
+  const bufferLines = extracted.bufferLines
+  const editStart = alignment.insertLine
+  // An echo right after the anchor leaves an empty replaced span: pure insertion
+  const replacesSpan = alignment.replaceEndLine !== null && alignment.replaceEndLine > editStart
+
+  let oldSpan: string[] = []
+  let contextAfterStart: number
+  let editedLines: string[]
+  if (replacesSpan) {
+    // A replacement swaps the span for the suggested lines
+    const editEnd = alignment.replaceEndLine as number
+    oldSpan = bufferLines.slice(editStart, editEnd)
+    editedLines = [...bufferLines.slice(0, editStart), ...alignment.insertionLines, ...bufferLines.slice(editEnd)]
+    contextAfterStart = editEnd
+  } else if (alignment.anchorLine === editStart) {
+    // A pure insertion anchored on the cursor line lands after that line
+    // (the mid-line column is an editor detail a line diff cannot show)
+    editedLines = [...bufferLines.slice(0, editStart + 1), ...alignment.insertionLines, ...bufferLines.slice(editStart + 1)]
+    contextAfterStart = editStart + 1
+  } else {
+    editedLines = [...bufferLines.slice(0, editStart), ...alignment.insertionLines, ...bufferLines.slice(editStart)]
+    contextAfterStart = editStart
+  }
+
+  const unchanged =
+    editedLines.length === bufferLines.length && editedLines.every((line, index) => line === bufferLines[index])
+  if (unchanged) return ''
+
+  const contextStart = Math.max(0, editStart - contextLines)
+  const before = bufferLines.slice(contextStart, editStart)
+  const after = bufferLines.slice(contextAfterStart, contextAfterStart + contextLines)
+
+  const rows = ['--- code shown', '+++ with suggestion']
+  const oldCount = before.length + oldSpan.length + after.length
+  const newCount = before.length + alignment.insertionLines.length + after.length
+  rows.push(`@@ -${formatRange(contextStart, oldCount)} +${formatRange(contextStart, newCount)} @@`)
+  for (const line of before) rows.push(` ${line}`)
+  for (const line of oldSpan) rows.push(`-${line}`)
+  for (const line of alignment.insertionLines) rows.push(`+${line}`)
+  for (const line of after) rows.push(` ${line}`)
+  return rows.join('\n')
+}

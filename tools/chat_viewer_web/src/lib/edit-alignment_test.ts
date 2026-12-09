@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   CURSOR_IS_HERE,
   align,
+  buildEditPatch,
   extractCursorCodeBlock,
   findEditPrediction,
   isEditPredictionPrompt,
@@ -73,4 +74,35 @@ test('a fenced completion aligns the same way', () => {
 test('findEditPrediction needs an Edit Predictions prompt', () => {
   assert.equal(findEditPrediction('not a prompt', 'whatever'), null)
   assert.ok(findEditPrediction(promptWith(`    x = 1${CURSOR_IS_HERE}`), '    return 1\n    x = 42\ndef after():'))
+})
+
+test('buildEditPatch describes the replaced span', () => {
+  const completion = '    return 1\n    x = 42\n    y = 7\ndef after():'
+  const patch = buildEditPatch(promptWith(`    x = 1${CURSOR_IS_HERE}`), completion)
+  assert.ok(patch)
+  // shaped like a unified patch so the wes-diff renderer can consume it
+  assert.ok(patch.startsWith('--- code shown\n+++ with suggestion\n'))
+  assert.ok(patch.includes('-    x = 1'))
+  assert.ok(patch.includes('+    x = 42'))
+  assert.ok(patch.includes('+    y = 7'))
+})
+
+test('buildEditPatch inserts after the anchor line', () => {
+  // the echoed line right after the anchor means nothing is replaced:
+  // the edit is a pure insertion between the anchor and that echo
+  const completion = '    return 1\n    y = 7\n    x = 1\ndef after():'
+  const patch = buildEditPatch(promptWith(`    x = 1${CURSOR_IS_HERE}`), completion)
+  assert.ok(patch)
+  assert.ok(patch.includes('+    y = 7'))
+  // a pure insertion removes nothing (the "---" header aside)
+  assert.deepEqual(patch.split('\n').filter((row) => row.startsWith('-') && !row.startsWith('---')), [])
+})
+
+test('buildEditPatch is empty when the suggestion changes nothing', () => {
+  const completion = '    return 1\n    x = 1\ndef after():'
+  assert.equal(buildEditPatch(promptWith(`    x = 1${CURSOR_IS_HERE}`), completion), '')
+})
+
+test('buildEditPatch is null without an anchor', () => {
+  assert.equal(buildEditPatch('not a prompt', 'whatever'), null)
 })
