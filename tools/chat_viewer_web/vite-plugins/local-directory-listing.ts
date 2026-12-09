@@ -63,8 +63,10 @@ export function localDirectoryListing(): Plugin {
         return
       }
 
-      // Read directory contents
-      const entries = fs.readdirSync(fullPath, { withFileTypes: true })
+      // Read directory contents (skip hidden entries like .DS_Store)
+      const entries = fs
+        .readdirSync(fullPath, { withFileTypes: true })
+        .filter((entry) => !entry.name.startsWith('.'))
 
       const items: DirectoryItem[] = entries
         .map((entry) => {
@@ -123,7 +125,8 @@ export function localDirectoryListing(): Plugin {
       // Read and serve file
       const content = fs.readFileSync(fullPath, 'utf-8')
 
-      // Set content type based on file extension
+      // Set content type based on file extension (JSONL traces are line-delimited,
+      // so they are not a single application/json document)
       const ext = path.extname(fullPath).toLowerCase()
       const contentType = ext === '.json' ? 'application/json' : 'text/plain'
 

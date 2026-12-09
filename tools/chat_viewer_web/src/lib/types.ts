@@ -11,6 +11,11 @@ export interface ResponseStats {
   usage?: Usage | null
   metrics?: VllmMetrics | null
   response_backend?: string
+  // Explicit backend captured by newer traces (nvim harness / record metadata).
+  // Wins over the "unique presence of timing fields" inference below.
+  backend?: string | null
+  // Model that produced this assistant message (JSONL records carry it per record).
+  model?: string | null
   sglext?: { spec_tokens_details?: SglangSpeculative | SglangSpeculative[] | null; cached_tokens_details?: unknown } | null
   meta_info?: Record<string, unknown> | null
 }
@@ -22,6 +27,11 @@ export interface Usage {
   prompt_tokens_details?: { cached_tokens?: number | null } | null
   completion_tokens_details?: { reasoning_tokens?: number | null } | null
   reasoning_tokens?: number | null
+  // langchain renames openai's usage fields; either style can appear in a trace
+  input_tokens?: number | null
+  output_tokens?: number | null
+  input_token_details?: { cache_read?: number | null } | null
+  output_token_details?: { reasoning?: number | null } | null
 }
 
 export interface SglangSpeculative {
@@ -181,4 +191,50 @@ export interface ShellTraceJson {
   messages: Message[]
   response?: ShellTraceResponse
   [key: string]: unknown
+}
+
+// * JSONL traces (new format): one record per line, https://jsonlines.org
+//   record types seen in the wild: version, session, turn_start, message, tools, turn_end
+//   only `message` records carry a chat message; assistant records carry their
+//   timings under `metadata` (the legacy `last_sse`/`response_message` shapes are gone).
+export interface RecordResponse {
+  model?: string | null
+  model_name?: string | null
+  backend?: string | null
+  token_usage?: Usage | null
+  usage?: Usage | null
+  metrics?: VllmMetrics | null
+  timings?: Timings | null
+  [key: string]: unknown
+}
+
+export interface RecordMetadata {
+  response?: RecordResponse | null
+  // langchain's mapping of `response.token_usage` (input/output naming)
+  usage?: Usage | null
+  backend?: string | null
+  [key: string]: unknown
+}
+
+export interface TraceRecord {
+  type: string
+  sequence?: number
+  timestamp?: string
+  turn_id?: number
+  message?: Message
+  metadata?: RecordMetadata | null
+  [key: string]: unknown
+}
+
+export type TraceFormat = 'jsonl-records' | 'agent-trace' | 'shell-trace' | 'raw-completion' | 'message-list'
+
+export interface ParsedTrace {
+  format: TraceFormat
+  messages: Message[]
+  // Model of the first assistant response (header info)
+  model?: string
+  // Trace-wide stats (legacy traces only kept timings on the final response)
+  responseStats?: ResponseStats | null
+  // Non-message records (session/turn metadata), empty for non-JSONL formats
+  records: TraceRecord[]
 }

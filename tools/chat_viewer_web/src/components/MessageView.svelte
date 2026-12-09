@@ -22,6 +22,11 @@
   const role = $derived(message.role)
   const colorClass = $derived(getRoleColor(role))
   const displayRole = $derived(role === 'tool' ? 'TOOL RESULT' : role.toUpperCase())
+  // Records carry the model that served each assistant message; showing it makes
+  // a mid-trace model change obvious.
+  const headerLabel = $derived(
+    role === 'assistant' && message.model ? `${message.model}` : displayRole
+  )
   const content = $derived(extractContent(message))
   const reasoning = $derived(message.reasoning_content)
   const toolCalls = $derived(message.tool_calls)
@@ -54,7 +59,12 @@
     style="--tw-bg-opacity: 0.2"
     onclick={() => goToHash(msgId)}
   >
-    <span class="text-{colorClass}">{index}: {displayRole}</span>
+    <span class="flex items-baseline gap-2">
+      <span class="text-{colorClass}">{index}: {headerLabel}</span>
+      {#if message.backend}
+        <span class="text-xs font-normal text-gray-500">{message.backend}</span>
+      {/if}
+    </span>
     <LinkButton id={msgId} />
   </header>
 

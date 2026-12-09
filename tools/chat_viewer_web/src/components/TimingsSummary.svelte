@@ -19,9 +19,11 @@
               {#each row as cell, index}<td class="px-3 py-2 whitespace-pre-line" class:opacity-60={summary.headers[index] === 'reasoning tokens' || summary.headers[index] === 'thinking %'}>{cell}</td>{/each}
             </tr>
           {/each}
-          <tr class="border-t border-gray-700 font-semibold">
-            {#each summary.totals as cell}<td class="px-3 py-2">{cell}</td>{/each}
-          </tr>
+          {#if summary.totals.length}
+            <tr class="border-t border-gray-700 font-semibold">
+              {#each summary.totals as cell}<td class="px-3 py-2">{cell}</td>{/each}
+            </tr>
+          {/if}
         </tbody>
       </table>
     </div>

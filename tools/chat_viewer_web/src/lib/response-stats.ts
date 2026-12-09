@@ -8,6 +8,17 @@ export function optionalMetric(value: number | null | undefined, unit = ''): str
   return value == null ? '—' : `${humanizeFloat(value)}${unit}`
 }
 
+const knownBackends = ['llama-server', 'vllm', 'sglang']
+
+// Traces record the backend that served the response; prefer it over inference.
+// Traces have spelled it both `llama-server` and `llama_server`, so normalize.
+export function explicitBackend(response?: ResponseStats | null): string | undefined {
+  const recorded = [response?.backend, response?.response_backend]
+    .map(value => value?.toLowerCase().replace(/_/g, '-'))
+    .find(value => knownBackends.includes(value!))
+  return recorded
+}
+
 export function totalTokens(response?: ResponseStats | null): number | undefined {
   if (response?.timings && !Array.isArray(response.timings.choices)) {
     const t = response.timings
@@ -34,11 +45,31 @@ export function normalizeStats(response?: ResponseStats | null) {
     prompt_tokens_details: { cached_tokens: sgTiming.cached_tokens }, reasoning_tokens: sgTiming.reasoning_tokens
   } : undefined)
   const m = response.metrics
-  const backend = t ? 'llama-server' : patched || native || response.response_backend === 'sglang' || response.sglext || u?.reasoning_tokens != null ? 'sglang' : 'vllm'
-  const cached = t ? t.cache_n : (u?.prompt_tokens_details?.cached_tokens ?? sgTiming?.cached_tokens)
-  const prompt = t ? t.prompt_n : u?.prompt_tokens
+  // openai `usage` and langchain's renamed `usage` carry the same fields; either may appear.
+  const promptDetails = (u?.prompt_tokens_details ?? u?.input_token_details ?? {}) as {
+    cached_tokens?: number | null
+    cache_read?: number | null
+  }
+  const completionDetails = (u?.completion_tokens_details ?? u?.output_token_details ?? {}) as {
+    reasoning_tokens?: number | null
+    reasoning?: number | null
+  }
+  // 0 is a valid count, so only null/undefined fall through to the alternate name.
+  const promptTokens = u?.prompt_tokens ?? u?.input_tokens
+  const completionTokens = u?.completion_tokens ?? u?.output_tokens
+  const cachedTokens = promptDetails.cached_tokens ?? promptDetails.cache_read ?? sgTiming?.cached_tokens
+  const reasoningTokens = completionDetails.reasoning_tokens ?? completionDetails.reasoning ?? u?.reasoning_tokens
+  // Backend inference mirrors the python viewer: llama-server timings (a timings
+  // object without `choices`), else vLLM when both usage and metrics are present,
+  // else SGLang.
+  const hasLlamaServerTimings = t != null && response.sglext == null
+  const hasVllmMetrics = m != null && u != null
+  const backend = explicitBackend(response) ?? (hasLlamaServerTimings ? 'llama-server'
+    : hasVllmMetrics ? 'vllm' : 'sglang')
+  const cached = t ? t.cache_n : cachedTokens
+  const prompt = t ? t.prompt_n : promptTokens
   const newInput = t ? prompt : cached != null && prompt != null && cached >= 0 && cached <= prompt ? prompt - cached : undefined
-  const output = t ? t.predicted_n : u?.completion_tokens
+  const output = t ? t.predicted_n : completionTokens
   const spec = sgTiming ?? response.sglext?.spec_tokens_details
   const sg = spec && !Array.isArray(spec) ? spec : undefined
   const proposed = t ? t.draft_n : sg ? sg.spec_num_proposed_drafts : m?.speculative_decoding?.num_draft_tokens
@@ -53,7 +84,7 @@ export function normalizeStats(response?: ResponseStats | null) {
   const inputRate = t ? t.prompt_per_second : newInput != null && newInput > 0 && inputMs != null && inputMs > 0 ? newInput * 1000 / inputMs : undefined
   const outputRate = t ? t.predicted_per_second : sgTiming?.decode_throughput != null && sgTiming.decode_throughput > 0 ? sgTiming.decode_throughput : output != null && output > 1 && outputMs != null && outputMs > 0 ? (output - 1) * 1000 / outputMs : undefined
   return { backend, ttft, queueMs, cached, prompt, newInput, output, proposed, accepted, acceptanceRate, inputMs, outputMs, inputRate, outputRate,
-    reasoning: u?.completion_tokens_details?.reasoning_tokens ?? u?.reasoning_tokens,
+    reasoning: reasoningTokens,
     meanAccept: sg ? sg.spec_accept_length : m?.speculative_decoding?.mean_acceptance_length,
     totalInput: t && prompt != null ? prompt + (cached ?? 0) : prompt }
 }

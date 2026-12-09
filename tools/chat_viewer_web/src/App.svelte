@@ -1,6 +1,7 @@
 <!-- Gippity took dibs -->
 <script lang="ts">
-  import type { TraceJson, ShellTraceJson, Message, ResponseStats } from './lib/types'
+  import type { Message, ResponseStats } from './lib/types'
+  import { parseTraceText } from './lib/trace-parse'
   import { scrollToHash, setupHashListener } from './lib/hash-nav'
   import { getTimestampInfo } from './lib/timestamp-utils'
   import MessageView from './components/MessageView.svelte'
@@ -153,70 +154,18 @@ async function loadTrace(url: string) {
       const res = await fetch(url)
       if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`)
 
-      // JSONL format: one message per line
-      if (url.includes('-messages.jsonl')) {
-        const text = await res.text()
-        const lines = text.trim().split('\n')
-        messages = lines
-          .filter(line => line.trim())
-          .map(line => JSON.parse(line))
-        return
-      }
+      // Format is detected from the content: JSONL records (current traces) or a
+      // single JSON document (agent / shell / raw-completion traces).
+      const parsed = parseTraceText(await res.text())
+      messages = parsed.messages
 
-      // *-trace.json - detect format (agent vs shell trace)
-      const rawData: unknown = await res.json()
-
-      // Shell trace format: { messages: [...], response: {...} }
-      if (rawData != null && typeof rawData === 'object' && 'messages' in rawData) {
-        const shellData = rawData as ShellTraceJson
-        messages = shellData.messages ?? []
-
-        // Extract model info from response object
-        if (shellData.response?.model_name) {
-          modelInfo = {
-            model: shellData.response.model_name,
-            isAvailable: true,
-            responseStats: null
-          }
-        } else if (shellData.response?.model) {
-          modelInfo = {
-            model: shellData.response.model,
-            isAvailable: true,
-            responseStats: null
-          }
+      const hasTraceWideStats = formatResponseStats(parsed.responseStats).length > 0
+      if (parsed.model || hasTraceWideStats) {
+        modelInfo = {
+          model: parsed.model,
+          isAvailable: true,
+          responseStats: hasTraceWideStats ? parsed.responseStats : null
         }
-        return
-      }
-
-      // Agent trace format: { request_body: { messages: [...] }, response_message?: {...}, last_sse?: {...} }
-      const data = rawData as TraceJson
-      messages = data.request_body?.messages ?? []
-
-      // Native FIM trace (raw /completions endpoint): { request_body: { prompt }, content, last_sse }
-      //   there are no chat messages — synthesize a user/assistant pair so the FIM preview + message
-      //   list work just like a chat completion trace (same as qwen native FIM handling).
-      const rawPrompt = (data.request_body as any)?.prompt
-      const rawContent = (data as any)?.content
-      if (rawPrompt) {
-        messages = [
-          { role: 'user', content: rawPrompt },
-          { role: 'assistant', content: typeof rawContent === 'string' ? rawContent : '' }
-        ]
-      }
-
-      if (data.last_sse) {
-        const lastSse = data.last_sse
-        if (lastSse.model || formatResponseStats(lastSse).length) {
-          modelInfo = {
-            model: lastSse.model,
-            isAvailable: true,
-            responseStats: lastSse
-          }
-        }
-      }
-
-      if (data.response_message) {
-        messages = [...messages, data.response_message]
       }
     } catch (e) {
       error = e instanceof Error ? e.message : 'Unknown error'
