@@ -45,6 +45,7 @@ from tools.chat_viewer.edit_prediction import (
     extract_cursor_code_block,
     find_edit_prediction,
     is_edit_prediction_prompt,
+    word_diff_sides,
 )
 from tools.chat_viewer.theme import (
     header_bar,
@@ -310,6 +311,15 @@ def print_fim_diff(prompt: str, completion: str) -> None:
     _console.print(root)
 
 
+def _styled_diff_text(prefix: str, spans: list[tuple[str, str]], styles: dict[str, str]) -> Text:
+    """Render one side of a word-level diff, marking the prefix only once."""
+    text = Text()
+    for index, (kind, chunk) in enumerate(spans):
+        text.append(prefix if index == 0 else "", style="dim")
+        text.append(chunk, style=styles[kind])
+    return text
+
+
 def print_edit_prediction_diff(prompt: str, completion: str) -> None:
     """Print an Edit Predictions suggestion as an anchored edit of the code shown.
 
@@ -340,13 +350,23 @@ def print_edit_prediction_diff(prompt: str, completion: str) -> None:
     if omitted_before > 0:
         root.add_with_markup(f"[dim] • {omitted_before} lines of context omitted above[/]")
 
-    if alignment.replaces_lines:
+    if alignment.replaces_lines and alignment.insertion_lines:
+        # Both sides exist: compare them word by word so a re-indented or
+        # lightly-edited line does not read as a total rewrite.
+        old_span = "\n".join(buffer_lines[edit_start:edit_end])
+        new_span = "\n".join(alignment.insertion_lines)
+        for prefix, spans, styles in (
+            ("- ", word_diff_sides(old_span, new_span)[0], {"same": "dim", "removed": "red strike"}),
+            ("+ ", word_diff_sides(old_span, new_span)[1], {"same": "dim", "added": "bold green"}),
+        ):
+            root.add(_styled_diff_text(prefix, spans, styles))
+    elif alignment.replaces_lines:
         for line in buffer_lines[edit_start:edit_end]:
             root.add(Text(f"- {line}", style="red"))
-    for line in alignment.insertion_lines:
-        root.add(Text(f"+ {line}", style="bold green"))
-    if alignment.replaces_lines and not alignment.insertion_lines:
         root.add_with_markup("[dim] • the suggestion deletes the lines above[/]")
+    else:
+        for line in alignment.insertion_lines:
+            root.add(Text(f"+ {line}", style="bold green"))
 
     omitted_after = len(buffer_lines) - (edit_end + CONTEXT_LINES)
     for line in buffer_lines[edit_end : edit_end + CONTEXT_LINES]:

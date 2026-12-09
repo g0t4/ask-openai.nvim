@@ -1,5 +1,6 @@
 <script lang="ts">
 import { CONTEXT_LINES, extractCursorCodeBlock, findEditPrediction, replacesLines } from '../lib/edit-alignment'
+import { computeWordDiff } from '../lib/patch-parser'
 
 interface Props {
   userMessage: string
@@ -11,12 +12,20 @@ let { userMessage, assistantResponse }: Props = $props()
 const preview = $derived.by(() => {
   const alignment = findEditPrediction(userMessage, assistantResponse)
   const extracted = extractCursorCodeBlock(userMessage)
-  if (!alignment || !extracted) return { aligned: false as const, alignment: null, extracted }
+  if (!alignment || !extracted) return { aligned: false as const, extracted }
 
   const { bufferLines } = extracted
   const editStart = alignment.insertLine
   // a pure insertion replaces nothing, so both ends of the old span are the same line
   const editEnd = replacesLines(alignment) ? alignment.replaceEndLine! : editStart
+
+  const oldLines = replacesLines(alignment) ? bufferLines.slice(editStart, editEnd) : []
+  const newLines = alignment.insertionLines
+  // Both sides exist: compare them word by word so a re-indented or lightly
+  // edited line does not read as a total rewrite. Each rendered side keeps the
+  // words it shares with the other, so only its own changes stand out.
+  const wordDiff =
+    oldLines.length && newLines.length ? computeWordDiff(oldLines.join('\n'), newLines.join('\n')) : []
 
   const omittedBefore = Math.max(editStart - CONTEXT_LINES, 0)
   const omittedAfter = Math.max(bufferLines.length - (editEnd + CONTEXT_LINES), 0)
@@ -26,10 +35,11 @@ const preview = $derived.by(() => {
     alignment,
     replaces: replacesLines(alignment),
     before: bufferLines.slice(omittedBefore, editStart),
-    oldLines: replacesLines(alignment) ? bufferLines.slice(editStart, editEnd) : [],
     after: bufferLines.slice(editEnd, editEnd + CONTEXT_LINES),
     omittedBefore,
-    omittedAfter
+    omittedAfter,
+    was: wordDiff.filter((segment) => segment.type !== 'added'),
+    now: wordDiff.filter((segment) => segment.type !== 'removed')
   }
 })
 </script>
@@ -61,15 +71,40 @@ const preview = $derived.by(() => {
           {#each preview.before as line}
             <div class="text-gray-500">  {line}</div>
           {/each}
-          {#each preview.oldLines as line}
-            <div class="bg-red-900/40 text-red-300">- {line}</div>
-          {/each}
-          {#each preview.alignment.insertionLines as line}
-            <div class="bg-green-900/40 text-green-300 font-semibold">+ {line}</div>
-          {/each}
-          {#if preview.replaces && preview.alignment.insertionLines.length === 0}
-            <div class="text-gray-500">... the suggestion deletes the lines above</div>
+
+          {#if preview.was.length}
+            <div class="flex">
+              <span class="text-gray-500 select-none">-</span>
+              <span>
+                {#each preview.was as part}
+                  {#if part.type === 'removed'}
+                    <span class="bg-red-900/60 text-red-300 line-through">{part.value}</span>
+                  {:else}
+                    <span class="text-gray-400">{part.value}</span>
+                  {/if}
+                {/each}
+              </span>
+            </div>
+            <div class="flex">
+              <span class="text-gray-500 select-none">+</span>
+              <span>
+                {#each preview.now as part}
+                  {#if part.type === 'added'}
+                    <span class="bg-green-900/60 text-green-300 font-semibold">{part.value}</span>
+                  {:else}
+                    <span class="text-gray-400">{part.value}</span>
+                  {/if}
+                {/each}
+              </span>
+            </div>
+          {:else if preview.replaces}
+            <div class="text-gray-500">... the suggestion deletes the code above</div>
+          {:else}
+            {#each preview.alignment.insertionLines as line}
+              <div class="bg-green-900/40 text-green-300 font-semibold">+ {line}</div>
+            {/each}
           {/if}
+
           {#each preview.after as line}
             <div class="text-gray-500">  {line}</div>
           {/each}

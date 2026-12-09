@@ -5,6 +5,15 @@ const count = (n?: number | null) => n == null ? '—' : humanizeInt(n)
 const seconds = (n?: number | null) => n == null ? '—' : `${(n / 1000).toFixed(2)} s`
 const sumKnown = (values: (number | null | undefined)[]) => values.every(n => n != null) ? values.reduce<number>((sum, n) => sum + n!, 0) : undefined
 
+// Column groups mirror the python viewer: the input side reads as one hue, the
+// output side as another, and the reasoning/draft detail recedes behind them.
+export type ColumnTint = 'in' | 'out' | 'dim' | null
+
+interface Column {
+  label: string
+  tint: ColumnTint
+}
+
 export function timingSummaries(messages: Message[]) {
   const groups = new Map<string, { ordinal: number; stats: NonNullable<ReturnType<typeof normalizeStats>> }[]>()
   // Numbering matches the python viewer: the message's position in the trace,
@@ -22,15 +31,25 @@ export function timingSummaries(messages: Message[]) {
     // Draft and acceptance detail only earns a column when some turn reported it
     const showDraft = entries.some(({ stats: s }) => s.proposed != null)
     const showMeanAccept = entries.some(({ stats: s }) => s.meanAccept != null)
-    const headers = ['cached tokens', 'in tokens', ...(split ? ['reasoning tokens', 'final tokens', 'thinking %'] : []),
-      split ? 'total out tokens' : 'out tokens', ...(showDraft ? ['draft'] : []),
-      ...(showMeanAccept ? ['mean accept len'] : []), 'in duration', 'out duration', '#']
+
+    // Column order matches build_timings_summary in the python viewer
+    const columns: Column[] = [
+      { label: 'cached tokens', tint: 'in' },
+      { label: 'in tokens', tint: 'in' },
+      { label: 'out tokens', tint: 'out' }
+    ]
+    if (split) columns.push({ label: 'reasoning tokens', tint: 'dim' }, { label: 'thinking %', tint: 'dim' }, { label: 'final tokens', tint: 'dim' })
+    if (showDraft) columns.push({ label: 'draft', tint: 'dim' })
+    if (showMeanAccept) columns.push({ label: 'mean accept len', tint: 'dim' })
+    columns.push({ label: 'in duration', tint: 'in' }, { label: 'out duration', tint: 'out' }, { label: '#', tint: null })
+
     const tokenRate = (n?: number | null, rate?: number | null) => count(n) + (n != null && rate != null && rate > 0 ? ` @ ${backend === 'llama-server' ? '' : '≈'}${humanizeFloat(rate)} tok/s` : '')
     const reasoning = entries.map(({ stats: s }) => s.reasoning != null && s.output != null && s.reasoning >= 0 && s.reasoning <= s.output ? s.reasoning : undefined)
     const finals = entries.map(({ stats: s }, i) => reasoning[i] != null && s.output != null ? s.output - reasoning[i]! : undefined)
     // A turn with no reasoning leaves the split blank rather than shouting a 0
     const reasoningCell = (n?: number | null) => n == null || n === 0 ? '' : count(n)
     const percentage = (reasoning?: number | null, output?: number | null) => reasoning != null && reasoning > 0 && output != null && output > 0 ? `${humanizeFloat(reasoning / output * 100)}%` : ''
+
     const rows = entries.map(({ ordinal, stats: s }, i) => {
       let cached = count(s.cached)
       if (s.cached != null && s.totalInput != null && s.totalInput > 0) cached += `\n${humanizeFloat(s.cached / s.totalInput * 100)}% hit`
@@ -46,19 +65,39 @@ export function timingSummaries(messages: Message[]) {
       }
       const acceptance = s.acceptanceRate != null ? s.acceptanceRate * 100 : s.accepted != null && s.proposed ? s.accepted / s.proposed * 100 : undefined
       const draft = s.proposed != null ? `${count(s.accepted)}/${count(s.proposed)}${acceptance != null ? ` ${humanizeFloat(acceptance)}%` : ''}` : '—'
-      return [cached, tokenRate(s.newInput, s.inputRate),
-        ...(split ? [reasoningCell(reasoning[i]), count(finals[i]), percentage(reasoning[i], s.output)] : []),
-        tokenRate(s.output, s.outputRate), ...(showDraft ? [draft] : []),
-        ...(showMeanAccept ? [s.meanAccept == null ? '—' : s.meanAccept.toFixed(2)] : []),
-        seconds(s.inputMs), seconds(s.outputMs), `#${ordinal}`]
+      const cells = [cached, tokenRate(s.newInput, s.inputRate), tokenRate(s.output, s.outputRate)]
+      if (split) cells.push(reasoningCell(reasoning[i]), percentage(reasoning[i], s.output), count(finals[i]))
+      if (showDraft) cells.push(draft)
+      if (showMeanAccept) cells.push(s.meanAccept == null ? '—' : s.meanAccept.toFixed(2))
+      cells.push(seconds(s.inputMs), seconds(s.outputMs), `#${ordinal}`)
+      return cells
     })
+
     const output = sumKnown(entries.map(({ stats: s }) => s.output))
     const totalReasoning = sumKnown(reasoning)
+    const totals: string[] = []
     // A single turn needs no totals row: the row above already is the total
-    const totals = entries.length > 1 ? ['', count(sumKnown(entries.map(({ stats: s }) => s.newInput))),
-      ...(split ? [reasoningCell(totalReasoning), count(sumKnown(finals)), percentage(totalReasoning, output)] : []),
-      count(output), ...(showDraft ? [''] : []), ...(showMeanAccept ? [''] : []),
-      seconds(sumKnown(entries.map(({ stats: s }) => s.inputMs))), seconds(sumKnown(entries.map(({ stats: s }) => s.outputMs))), 'total'] : []
-    return { backend, name: backend === 'vllm' ? 'vLLM' : backend === 'sglang' ? 'SGLang' : backend, headers, rows, totals }
+    if (entries.length > 1) {
+      totals.push(
+        count(sumKnown(entries.map(({ stats: s }) => s.cached))),
+        count(sumKnown(entries.map(({ stats: s }) => s.newInput))),
+        count(output))
+      if (split) totals.push(reasoningCell(totalReasoning), percentage(totalReasoning, output), count(sumKnown(finals)))
+      if (showDraft) totals.push('')
+      if (showMeanAccept) totals.push('')
+      totals.push(
+        seconds(sumKnown(entries.map(({ stats: s }) => s.inputMs))),
+        seconds(sumKnown(entries.map(({ stats: s }) => s.outputMs))),
+        'total')
+    }
+
+    return {
+      backend,
+      name: backend === 'vllm' ? 'vLLM' : backend === 'sglang' ? 'SGLang' : backend,
+      headers: columns.map(column => column.label),
+      tints: columns.map(column => column.tint),
+      rows,
+      totals
+    }
   })
 }

@@ -6,6 +6,8 @@ from tools.chat_viewer.edit_prediction import (
     find_edit_prediction,
     is_edit_prediction_prompt,
     strip_fences,
+    word_diff_sides,
+    word_diff_spans,
 )
 
 BUFFER = ["def helper():", "    return 1", "    x = 1", "def after():", "    return 2"]
@@ -86,3 +88,29 @@ def test_find_edit_prediction_needs_an_edit_prediction_prompt():
         "    return 1\n    x = 42\ndef after():",
     )
     assert isinstance(alignment, EditAlignment)
+
+
+def test_word_diff_reconstructs_both_sides():
+    old = "    if content is table then"
+    new = "        for _, part in ipairs(content) do"
+    spans = word_diff_spans(old, new)
+    assert "".join(text for kind, text in spans if kind != "added") == old
+    assert "".join(text for kind, text in spans if kind != "removed") == new
+    assert {kind for kind, _ in spans} == {"same", "removed", "added"}
+
+
+def test_word_diff_reads_a_reindent_as_a_small_change():
+    spans = word_diff_spans("    return 1", "        return 1")
+    # the words stay put; only the indentation is added
+    assert "return 1" in "".join(text for kind, text in spans if kind == "same")
+    assert "".join(text for kind, text in spans if kind == "removed") == "    "
+    assert "".join(text for kind, text in spans if kind == "added") == "        "
+
+
+def test_word_diff_sides_only_stand_out_their_own_words():
+    was, now = word_diff_sides("a = 1", "a = 2")
+    assert [kind for kind, _ in was] == ["same", "removed"]
+    assert [kind for kind, _ in now] == ["same", "added"]
+    # each side keeps the words it shares with the other
+    assert "".join(text for kind, text in was if kind == "same") == "a = "
+    assert "".join(text for kind, text in now if kind == "same") == "a = "

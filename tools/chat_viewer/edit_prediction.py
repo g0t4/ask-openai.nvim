@@ -13,6 +13,7 @@ instead of being inserted into a hole.
 
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import dataclass
 
@@ -226,3 +227,48 @@ def find_edit_prediction(prompt: str, completion: str) -> EditAlignment | None:
         return None
     buffer_lines, cursor_line, cursor_col = extracted
     return align(completion, buffer_lines, cursor_line, cursor_col)
+
+
+# Words keep their trailing whitespace so re-joining a diff reproduces the text
+_WORD_TOKEN = re.compile(r"\S+|\s+")
+
+
+def word_diff_spans(old_text: str, new_text: str) -> list[tuple[str, str]]:
+    """Split an old → new change into ``("same" | "removed" | "added", text)`` runs.
+
+    Line-level diffs shout when an edit only tweaks a word or re-indents a line,
+    so the TLDR compares at word granularity instead.
+    """
+    old_tokens = _WORD_TOKEN.findall(old_text)
+    new_tokens = _WORD_TOKEN.findall(new_text)
+    matcher = difflib.SequenceMatcher(None, old_tokens, new_tokens, autojunk=False)
+
+    spans: list[tuple[str, str]] = []
+
+    def append(kind: str, text: str) -> None:
+        if not text:
+            return
+        if spans and spans[-1][0] == kind:
+            spans[-1] = (kind, spans[-1][1] + text)
+        else:
+            spans.append((kind, text))
+
+    for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if tag == "equal":
+            append("same", "".join(old_tokens[old_start:old_end]))
+            continue
+        append("removed", "".join(old_tokens[old_start:old_end]))
+        append("added", "".join(new_tokens[new_start:new_end]))
+    return spans
+
+
+def word_diff_sides(old_text: str, new_text: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """The "was" and "now" halves of a word-level diff.
+
+    Each side keeps the words it shares with the other (dimmed by the caller) and
+    only its own changed words stand out, so both sides stay readable as code.
+    """
+    spans = word_diff_spans(old_text, new_text)
+    was = [(kind, text) for kind, text in spans if kind != "added"]
+    now = [(kind, text) for kind, text in spans if kind != "removed"]
+    return was, now

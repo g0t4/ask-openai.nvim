@@ -3,6 +3,10 @@
   import { timingSummaries } from '../lib/timings-summary'
   let { messages }: { messages: Message[] } = $props()
   const summaries = $derived(timingSummaries(messages))
+
+  // Same hues the python viewer tints its in/out column groups with
+  const tintClass = (tint: string | null) =>
+    tint === 'in' ? 'text-[#ffc7d4]' : tint === 'out' ? 'text-[#c7c9ff]' : tint === 'dim' ? 'text-gray-500' : ''
 </script>
 
 {#each summaries as summary}
@@ -11,17 +15,25 @@
     <div class="overflow-x-auto rounded-lg border border-gray-700">
       <table class="w-full text-xs text-right font-mono">
         <thead class="bg-gray-800 text-gray-300"><tr>
-          {#each summary.headers as label}<th class="px-3 py-2 whitespace-normal">{label}</th>{/each}
+          {#each summary.headers as label, index}
+            <th class="px-3 py-2 whitespace-normal" class:underline={label.endsWith('tokens') || label.endsWith('duration')}>
+              <span class={tintClass(summary.tints[index])}>{label}</span>
+            </th>
+          {/each}
         </tr></thead>
-        <tbody class="text-gray-400">
+        <tbody>
           {#each summary.rows as row}
             <tr class="border-t border-gray-700">
-              {#each row as cell, index}<td class="px-3 py-2 whitespace-pre-line" class:opacity-60={summary.headers[index] === 'reasoning tokens' || summary.headers[index] === 'thinking %'}>{cell}</td>{/each}
+              {#each row as cell, index}
+                <td class="px-3 py-2 whitespace-pre-line {tintClass(summary.tints[index])}">{cell}</td>
+              {/each}
             </tr>
           {/each}
           {#if summary.totals.length}
             <tr class="border-t border-gray-700 font-semibold">
-              {#each summary.totals as cell}<td class="px-3 py-2">{cell}</td>{/each}
+              {#each summary.totals as cell, index}
+                <td class="px-3 py-2 {tintClass(summary.tints[index])}">{cell}</td>
+              {/each}
             </tr>
           {/if}
         </tbody>

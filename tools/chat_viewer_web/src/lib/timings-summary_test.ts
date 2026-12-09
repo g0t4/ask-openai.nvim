@@ -19,13 +19,16 @@ test('matching columns use uncached input, split output, and summed seconds', ()
   }
   const second = vllmTurn(1300, 1100, 200, 40)
   const [summary] = timingSummaries([{ role: 'user' }, first, { role: 'assistant', content: 'no stats' }, second])
+  // column order mirrors the python viewer: cached, in, out, then the split
+  assert.deepEqual(summary.headers, ['cached tokens', 'in tokens', 'out tokens', 'reasoning tokens', 'thinking %', 'final tokens', 'draft', 'mean accept len', 'in duration', 'out duration', '#'])
   assert.equal(summary.rows[0][1], '200 @ ≈1,000.0 tok/s')
+  assert.equal(summary.rows[0][3], '60')
   assert.equal(summary.rows[0][6], '60/120 50.0%')
   // message numbers are positions in the trace, not assistant ordinals
   assert.equal(summary.rows[1].at(-1), '#4')
   // vLLM cache deltas never line up, so no MISS is claimed for them
   assert.ok(!summary.rows[1][0].includes('MISS'))
-  assert.deepEqual(summary.totals, ['', '400', '100', '200', '33.3%', '300', '', '', '0.40 s', '1.98 s', 'total'])
+  assert.deepEqual(summary.totals, ['1,900', '400', '300', '100', '33.3%', '200', '', '', '0.40 s', '1.98 s', 'total'])
   assert.ok(!summary.headers.includes('overall output'))
   assert.ok(!summary.headers.includes('TTFT'))
 })
@@ -58,9 +61,9 @@ test('draft and acceptance columns only appear when a turn reported them', () =>
 
 test('a turn without reasoning leaves the split blank', () => {
   const [summary] = timingSummaries([vllmTurn(1000, 0, 100, 0), vllmTurn(1000, 0, 100, 25)])
-  assert.equal(summary.rows[0][2], '')
+  assert.equal(summary.rows[0][3], '')
   assert.equal(summary.rows[0][4], '')
-  assert.equal(summary.rows[1][2], '25')
+  assert.equal(summary.rows[1][3], '25')
   assert.equal(summary.rows[1][4], '25.0%')
 })
 
