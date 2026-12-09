@@ -131,7 +131,9 @@
     if (!assistantMessage) return null
     return {
       userMessage: extractContent(userMessage),
-      assistantResponse: extractContent(assistantMessage).trim()
+      // No trim: the anchor line's leading indentation is significant, and
+      // trimming it can make the anchor match a different line (or nothing)
+      assistantResponse: extractContent(assistantMessage)
     }
   })
 

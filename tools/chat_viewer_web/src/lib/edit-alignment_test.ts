@@ -106,3 +106,18 @@ test('buildEditPatch is empty when the suggestion changes nothing', () => {
 test('buildEditPatch is null without an anchor', () => {
   assert.equal(buildEditPatch('not a prompt', 'whatever'), null)
 })
+
+test('trimming the completion breaks the anchor: indentation is significant', () => {
+  // Real trace bug (1796695530-trace.jsonl): the app trimmed the assistant
+  // response, so the anchor "    if content is table then" lost its indent,
+  // matched nothing, and the search latched onto a later identical line —
+  // making a real edit look like a no-op.
+  const completion = '    return 1\n    x = 42\ndef after():'
+  const prompt = promptWith(`    x = 1${CURSOR_IS_HERE}`)
+  const untrimmed = findEditPrediction(prompt, completion)
+  assert.ok(untrimmed)
+  assert.deepEqual(untrimmed.insertionLines, ['    x = 42'])
+  const trimmed = findEditPrediction(prompt, completion.trim())
+  // anchored on "def after():" instead, with an empty delta: looks unchanged
+  assert.deepEqual(trimmed?.insertionLines, [])
+})
