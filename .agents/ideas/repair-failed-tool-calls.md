@@ -1,5 +1,9 @@
 # Let the agent repair a failed tool call
 
+**Prefer ordinary recovery and compaction at the usual boundary.** A warm prefix cache makes it cheap to carry a failed call briefly. Compaction can then retain the successful outcome and drop the failed attempt from the model’s working context. This uses the existing recovery path and may also be faster and cheaper per completed job. That cost and latency advantage is a hypothesis.
+
+Defer targeted repair unless traces show that regenerating large calls repeatedly costs enough to matter. Revisit it if the comparison below shows meaningful savings over ordinary recovery plus compaction at comparable task success.
+
 In [Qwen's patch trace](https://github.com/g0t4/datasets/blob/master/ask_traces/agents/2026-12/2026-12-06_002/1796555458-trace.jsonl), the agent put another file operation after a patch footer. After the call failed, it split the edit into two calls. A repair may need more than one replacement call.
 
 Explore offering the same agent a repair turn after selected failures. Reuse the conversation prefix so the inference server can benefit from prefix caching. Give the agent the diagnostic and let it keep an expected failure or propose a correction. If the correction succeeds, the final conversation could show just the successful call or calls.
