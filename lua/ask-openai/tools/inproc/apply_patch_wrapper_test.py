@@ -134,3 +134,25 @@ def test_normalizes_end_of_patch_marker(monkeypatch, begin, footer):
     monkeypatch.setattr(apply_patch_wrapper.subprocess, "run", run)
     apply_patch_wrapper.main()
     assert run.call_args.kwargs["input"] == "*** Begin Patch\n" + body + "*** End Patch"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("suffix", "succeeds"), [
+    ("*** End of File", True),
+    ("*** End Patch\ntrailing text", False),
+])
+def test_bare_update_boundaries_with_real_parser(tmp_path, monkeypatch, suffix, succeeds):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "example"
+    target.write_text("old\nmiddle\nold\n")
+    patch = "*** Update File: example\n@@\n-old\n+new\n" + suffix
+    monkeypatch.setattr(sys, "stdin", StringIO(patch))
+    monkeypatch.setattr(sys, "argv", ["apply_patch_wrapper.py"])
+
+    if succeeds:
+        apply_patch_wrapper.main()
+        assert target.read_text() == "old\nmiddle\nnew\n"
+    else:
+        with pytest.raises(CalledProcessError):
+            apply_patch_wrapper.main()
+        assert target.read_text() == "old\nmiddle\nold\n"
