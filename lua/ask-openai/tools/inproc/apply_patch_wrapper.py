@@ -43,6 +43,8 @@ def main() -> None:
 
     content = sys.stdin.read()
 
+    content = re.sub(r"^\*\*\* End of [Pp]atch$", "*** End Patch", content, flags=re.MULTILINE)
+
     # de-duplicate consecutive "*** End Patch" lines (collapse into one)
     #  often happens w/ gptoss at the end of a patch file
     #  really no reason not to just ignore this
