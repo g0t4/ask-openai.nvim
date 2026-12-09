@@ -1683,7 +1683,8 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
             continue
         stats = message.timings
         if stats is not None:
-            summaries.setdefault(stats.backend, []).append(TimingEntry(message_number=message_number, timings=stats))
+            summaries.setdefault(stats.backend, []).append(
+                TimingEntry(message_number=message_number, timings=stats, message=message))
     names = {"llama-server": "llama-server", "vllm": "vLLM", "sglang": "SGLang"}
     for backend, entries in summaries.items():
         model_name = trace.model_name
@@ -1711,6 +1712,9 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
         _console.print()
         print_section_header(title, color, font_color=font_color)
         _console.print(build_timings_summary(entries, backend, expanded=args.show_all))
+        from tools.chat_viewer.timings_summary import build_output_split_lines, collect_output_split_stats
+        for line in build_output_split_lines(collect_output_split_stats(entries)):
+            _console.print(line)
         _console.print()
     # Consider optional TTFT, queue time, and mean ITL columns in a future view.
     # vLLM's overall output rate includes prefill and is intentionally omitted.

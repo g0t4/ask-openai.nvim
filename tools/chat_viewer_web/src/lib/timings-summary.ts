@@ -1,5 +1,6 @@
 import type { Message } from './types'
 import { normalizeStats, humanizeInt, humanizeFloat } from './response-stats.ts'
+import { ratio, splitOutputTokens, sumOutputSplits, sumUniqueInputTokens, toolCallTokensForMessage } from './output-split.ts'
 
 const count = (n?: number | null) => n == null ? '—' : humanizeInt(n)
 const seconds = (n?: number | null) => n == null ? '—' : `${(n / 1000).toFixed(2)} s`
@@ -15,7 +16,7 @@ interface Column {
 }
 
 export function timingSummaries(messages: Message[]) {
-  const groups = new Map<string, { ordinal: number; stats: NonNullable<ReturnType<typeof normalizeStats>> }[]>()
+  const groups = new Map<string, { ordinal: number; message: Message; stats: NonNullable<ReturnType<typeof normalizeStats>> }[]>()
   // Numbering matches the python viewer: the message's position in the trace,
   // not just among the assistant turns that happen to carry timings.
   for (const [index, message] of messages.entries()) {
@@ -24,7 +25,7 @@ export function timingSummaries(messages: Message[]) {
     if (!stats) continue
     const ordinal = index + 1
     if (!groups.has(stats.backend)) groups.set(stats.backend, [])
-    groups.get(stats.backend)!.push({ ordinal, stats })
+    groups.get(stats.backend)!.push({ ordinal, message, stats })
   }
   return [...groups].map(([backend, entries]) => {
     const split = backend !== 'llama-server'
@@ -74,6 +75,34 @@ export function timingSummaries(messages: Message[]) {
     })
 
     const output = sumKnown(entries.map(({ stats: s }) => s.output))
+
+    // Where the tokens went: unique input vs output, and the output split.
+    // "Unique input" is the prompt the model had to process (prompt minus cached).
+    const outputSplit = sumOutputSplits(entries.map(({ message, stats: s }) =>
+      splitOutputTokens(s.output, s.reasoning, toolCallTokensForMessage(message))))
+    const uniqueIn = sumUniqueInputTokens(entries.map(({ stats: s }) => s.newInput))
+    const outTotal = outputSplit.predicted
+    const outRatio = ratio(outTotal, uniqueIn)
+    const ratioText = (value: number | undefined, estimated = false) =>
+      value == null ? '—' : `${estimated ? '≈' : ''}${value.toFixed(2)}×`
+    const shareText = (value: number | undefined, estimated = false) => {
+      if (value == null) return '—'
+      const approx = estimated ? '≈' : ''
+      if (!outTotal) return `${approx}${count(value)}`
+      return `${approx}${count(value)} (${(value / outTotal * 100).toFixed(0)}% of out)`
+    }
+    // Tool-call tokens are always the text heuristic; everything else is reported.
+    const buckets: [string, number | undefined, boolean][] = [
+      ['reasoning', outputSplit.reasoning, false],
+      ['tool calls', outputSplit.toolCalls, true],
+      ['content', outputSplit.content, false]
+    ]
+    const splitLines = [
+      `unique in ${count(uniqueIn)}  ·  out ${count(outTotal)}  ·  out : unique in ${ratioText(outRatio)}${outRatio == null ? '' : ` (${(outRatio * 100).toFixed(0)}% of unique in)`}`,
+      `out split: ${buckets.map(([name, value, estimated]) => `${name} ${shareText(value, estimated)}`).join(' · ')}`,
+      `out ÷ unique in: ${buckets.map(([name, value, estimated]) => `${name} ${ratioText(ratio(value, uniqueIn), estimated)}`).join(' · ')}`
+    ]
+
     const totalReasoning = sumKnown(reasoning)
     const totals: string[] = []
     // A single turn needs no totals row: the row above already is the total
@@ -97,7 +126,8 @@ export function timingSummaries(messages: Message[]) {
       headers: columns.map(column => column.label),
       tints: columns.map(column => column.tint),
       rows,
-      totals
+      totals,
+      splitLines
     }
   })
 }

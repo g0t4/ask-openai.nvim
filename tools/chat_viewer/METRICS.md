@@ -26,6 +26,30 @@ user/tool messages precede it. Headers can wrap. There are no speed bars.
   tolerance. This is a continuity heuristic: template changes, discarded reasoning,
   cache-block boundaries and eviction can all produce a `MISS` indication.
 
+## Output vs unique input (below the table)
+
+Three lines follow each summary table so the spend is readable at a glance:
+
+1. `unique in` vs `out`, plus the ratio and its percentage. **Unique input** is
+   new input (prompt tokens minus cached tokens) summed over the turns; cached
+   hits are excluded because they were produced earlier and cost nothing now.
+   Cache hit/miss bookkeeping is irrelevant to this comparison.
+2. `out split`: reasoning, tool calls and content, each with its share of the
+   reported output total.
+3. `out ÷ unique in`: each of those three buckets as a multiple of unique input.
+
+Only the backends report output totals and reasoning; **tool-call tokens are
+reported nowhere**, so they are estimated as `tool name + arguments` characters
+divided by 4 and marked `≈`. Content is the remainder
+(`output - reasoning - estimated tool calls`, floored at zero), which keeps the
+three buckets reconciling with the reported total and absorbs the estimate's
+error. A turn with no `tool_calls` field made no tool calls, so that bucket is
+zero. Reasoning stays `—` when the backend does not report it — it is never
+treated as zero, since that would move the other buckets' shares.
+
+Implementation: `output_split.py` (and `chat_viewer_web/src/lib/output-split.ts`),
+with the arithmetic covered by `output_split_test.py` / `output-split_test.ts`.
+
 For a future optional detail view, consider **TTFT, queue time and mean ITL**.
 They are deliberately absent from the summary. vLLM's overall output rate includes
 prefill and is not displayed; the verbatim metric remains in the saved trace.

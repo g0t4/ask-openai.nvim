@@ -39,6 +39,12 @@
         </tbody>
       </table>
     </div>
+    <!-- Where the tokens went: output vs unique input, and the output split -->
+    <div class="space-y-1 font-mono text-xs">
+      {#each summary.splitLines as line, index}
+        <p class={index === 0 ? 'text-gray-300' : 'text-gray-400'}>{line}</p>
+      {/each}
+    </div>
     <p class="text-xs text-gray-400">Durations are summed phase times, not elapsed agent wall time.</p>
   </section>
 {/each}

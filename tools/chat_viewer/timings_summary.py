@@ -1,5 +1,15 @@
 """Comparable backend summary tables; counts and durations stay explicit."""
 from dataclasses import dataclass
+from typing import Any
+
+from .output_split import (
+    OutputTokenSplit,
+    ratio,
+    split_output_tokens,
+    sum_output_splits,
+    sum_unique_input_tokens,
+    tool_call_tokens_for_message,
+)
 
 import rich
 from rich.table import Table
@@ -12,6 +22,9 @@ class TimingEntry:
 
     message_number: int
     timings: AssistantMessageTimingsDTO
+    # The assistant message this timing came from; only the tool-call payload is
+    # needed (no backend reports tool-call tokens), so it may be absent.
+    message: Any = None
 
 
 def _count(value):
@@ -106,6 +119,99 @@ def _book_anchor_blurb(read_rate, write_rate):
 
 def dim(text: str) -> str:
     return f"[dim]{text}[/]"
+
+
+@dataclass(frozen=True)
+class OutputSplitStats:
+    """Where a trace's tokens went, across every measured turn of one backend."""
+
+    unique_input_tokens: int | None
+    output_tokens: int | None
+    split: OutputTokenSplit
+
+    @property
+    def output_to_unique_input(self) -> float | None:
+        return ratio(self.output_tokens, self.unique_input_tokens)
+
+
+def collect_output_split_stats(entries: list[TimingEntry]) -> OutputSplitStats:
+    """Total unique input tokens and the output split across all entries."""
+    unique_input = sum_unique_input_tokens(
+        [entry.timings.uncached_prompt_tokens for entry in entries])
+    splits = [
+        split_output_tokens(
+            predicted_tokens=entry.timings.predicted_tokens,
+            reasoning_tokens=entry.timings.reasoning_tokens,
+            tool_call_tokens=tool_call_tokens_for_message(entry.message),
+        )
+        for entry in entries
+    ]
+    split = sum_output_splits(splits)
+    return OutputSplitStats(
+        unique_input_tokens=unique_input,
+        output_tokens=split.predicted_tokens,
+        split=split,
+    )
+
+
+def _ratio_cell(value: float | None, *, estimated: bool = False) -> str:
+    """Render a multiple, e.g. 0.19 => '0.19×' (None => '—')."""
+    if value is None:
+        return '—'
+    approx = dim('≈') if estimated else ''
+    return f'{approx}{value:.2f}×'
+
+
+def _share_cell(value: int | None, total: int | None, *, estimated: bool = False) -> str:
+    """Render a bucket total plus its percentage of the reported output."""
+    if value is None:
+        return '—'
+    approx = dim('≈') if estimated else ''
+    if not total:
+        return f'{approx}{_count(value)}'
+    return f'{approx}{_count(value)} ({value / total * 100:.0f}% of out)'
+
+
+def build_output_split_lines(stats: OutputSplitStats) -> list[str]:
+    """Lines shown under the timings table: output vs unique input, and the split.
+
+    "Unique input" is the prompt the model had to process this turn (prompt
+    tokens minus cached tokens), which is the honest counterpart to output
+    tokens: cached context was read but not paid for twice.
+    """
+    in_total = stats.unique_input_tokens
+    out_total = stats.output_tokens
+    split = stats.split
+
+    out_ratio = stats.output_to_unique_input
+    ratio_percent = '' if out_ratio is None else f' ({out_ratio * 100:.0f}% of unique in)'
+    first_line = (
+        f'{in_cell("unique in")} {in_cell(_count(in_total))}'
+        f'  {dim("·")}  {out_cell("out")} {out_cell(_count(out_total))}'
+        f'  {dim("·")}  {dim("out : unique in")} '
+        f'{out_cell(_ratio_cell(out_ratio))}{dim(ratio_percent)}'
+    )
+
+    lines = [first_line]
+
+    if split.predicted_tokens is None:
+        return lines
+
+    # Tool-call tokens are always a text heuristic; reasoning and content are reported.
+    buckets = (
+        ('reasoning', split.reasoning_tokens, False),
+        ('tool calls', split.tool_call_tokens, True),
+        ('content', split.content_tokens, False),
+    )
+    lines.append(f'{dim("out split:")} ' + dim(' · ').join(
+        f'{name} {_share_cell(value, split.predicted_tokens, estimated=estimated)}'
+        for name, value, estimated in buckets
+    ))
+    lines.append(f'{dim("out ÷ unique in:")} ' + dim(' · ').join(
+        f'{name} {_ratio_cell(ratio(value, in_total), estimated=estimated)}'
+        for name, value, estimated in buckets
+    ))
+    return lines
 
 # in/out column-group hues: soft pastels that resonate with the role palette in
 # theme.py (periwinkle blue = system/developer, rose pink = tool).

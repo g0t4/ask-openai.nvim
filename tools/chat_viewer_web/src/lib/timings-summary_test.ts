@@ -81,3 +81,30 @@ test('SGLang stays separate with no invented durations and llama has no reasonin
   // one SGLang turn: no totals row to total the reasoning split into
   assert.deepEqual(summaries[1].totals, [])
 })
+
+test('summary reports unique input vs output and the output split', () => {
+  const toolCall = {
+    id: 'c1', type: 'function', function: { name: 'run_bash', arguments: 'x'.repeat(36) }
+  }
+  const [summary] = timingSummaries([
+    { role: 'user' },
+    {
+      ...vllmTurn(1000, 500, 1000, 300),
+      tool_calls: [toolCall]
+    },
+    { ...vllmTurn(1000, 500, 500, 100), tool_calls: [] }
+  ])
+  // unique in = (1000-500) + (1000-500) = 1,000; out = 1,500
+  // out = reasoning 400 + tool calls 11 (44 chars / 4) + content 1,089
+  assert.deepEqual(summary.splitLines, [
+    'unique in 1,000  ·  out 1,500  ·  out : unique in 1.50× (150% of unique in)',
+    'out split: reasoning 400 (27% of out) · tool calls ≈11 (1% of out) · content 1,089 (73% of out)',
+    'out ÷ unique in: reasoning 0.40× · tool calls ≈0.01× · content 1.09×'
+  ])
+})
+
+test('a missing tool_calls field counts as no tool calls', () => {
+  const [summary] = timingSummaries([vllmTurn(100, 0, 100, 40)])
+  assert.deepEqual(summary.splitLines[1], 'out split: reasoning 40 (40% of out) · tool calls ≈0 (0% of out) · content 60 (60% of out)')
+  assert.deepEqual(summary.splitLines[2], 'out ÷ unique in: reasoning 0.40× · tool calls ≈0.00× · content 0.60×')
+})

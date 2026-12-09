@@ -3,7 +3,8 @@ from io import StringIO
 import re
 from rich.console import Console
 from tools.chat_viewer.timings import parse_timings_from_message, detect_cache_misses
-from tools.chat_viewer.timings_summary import TimingEntry, build_timings_summary, _token_rate
+from tools.chat_viewer.timings_summary import (TimingEntry, build_output_split_lines, build_timings_summary,
+    collect_output_split_stats, _token_rate)
 
 
 def strip_markup(text):
@@ -124,3 +125,93 @@ def test_estimated_rate_dims_the_approx_marker():
     assert '[dim]≈[/]' in rate
     _, exact_rate = _token_rate(1, 100, estimated=False)
     assert '≈' not in exact_rate
+
+
+# * output split stats: where the tokens went (unique input vs output, and the output split)
+
+def vllm_entry(message_number, prompt_tokens, predicted_tokens, cached_tokens=None,
+               reasoning_tokens=None, tool_calls='__absent__'):
+    usage = {'prompt_tokens': prompt_tokens, 'completion_tokens': predicted_tokens}
+    if cached_tokens is not None:
+        usage['prompt_tokens_details'] = {'cached_tokens': cached_tokens}
+    if reasoning_tokens is not None:
+        usage['completion_tokens_details'] = {'reasoning_tokens': reasoning_tokens}
+    message = {'role': 'assistant', 'usage': usage, 'metrics': {}}  # metrics makes the vllm parser engage
+    if tool_calls != '__absent__':
+        message['tool_calls'] = tool_calls
+    return TimingEntry(message_number=message_number,
+                       timings=parse_timings_from_message(message), message=message)
+
+
+def plain(lines):
+    return [strip_markup(line) for line in lines]
+
+
+def test_unique_input_excludes_cached_tokens():
+    stats = collect_output_split_stats([
+        vllm_entry(1, prompt_tokens=1000, predicted_tokens=100, cached_tokens=800, tool_calls=[]),
+        vllm_entry(2, prompt_tokens=1300, predicted_tokens=200, cached_tokens=1100, tool_calls=[]),
+    ])
+    assert stats.unique_input_tokens == 400      # 200 + 200, the 1,900 cached tokens do not count
+    assert stats.output_tokens == 300
+    assert stats.output_to_unique_input == pytest.approx(0.75)
+
+
+def test_missing_cache_detail_blanks_unique_input_and_the_ratio():
+    stats = collect_output_split_stats([
+        vllm_entry(1, prompt_tokens=1000, predicted_tokens=100, cached_tokens=None, tool_calls=[]),
+    ])
+    assert stats.unique_input_tokens is None
+    assert stats.output_tokens == 100
+    assert stats.output_to_unique_input is None
+
+
+def test_output_split_totals_and_ratios():
+    stats = collect_output_split_stats([
+        vllm_entry(1, prompt_tokens=1000, predicted_tokens=1000, cached_tokens=500,
+                   reasoning_tokens=300, tool_calls=[{'function': {'name': 'run_bash', 'arguments': 'x' * 36}}]),
+        vllm_entry(2, prompt_tokens=1000, predicted_tokens=500, cached_tokens=500,
+                   reasoning_tokens=100, tool_calls=[]),
+    ])
+    # unique in 1,000; out 1,500 = reasoning 400 + tool calls 11 (44 chars / 4) + content 1,089
+    assert stats.unique_input_tokens == 1000
+    assert stats.split.reasoning_tokens == 400
+    assert stats.split.tool_call_tokens == 11
+    assert stats.split.content_tokens == 1089
+    assert stats.output_to_unique_input == pytest.approx(1.5)
+    lines = plain(build_output_split_lines(stats))
+    assert lines[0] == 'unique in 1,000  ·  out 1,500  ·  out : unique in 1.50× (150% of unique in)'
+    assert lines[1] == 'out split: reasoning 400 (27% of out) · tool calls ≈11 (1% of out) · content 1,089 (73% of out)'
+    assert lines[2] == 'out ÷ unique in: reasoning 0.40× · tool calls ≈0.01× · content 1.09×'
+
+
+def test_split_lines_mark_unreported_reasoning_as_unknown():
+    stats = collect_output_split_stats([
+        vllm_entry(1, prompt_tokens=100, predicted_tokens=100, cached_tokens=0,
+                   reasoning_tokens=None, tool_calls=[]),
+    ])
+    lines = plain(build_output_split_lines(stats))
+    assert lines[1] == 'out split: reasoning — · tool calls ≈0 (0% of out) · content 100 (100% of out)'
+    assert lines[2] == 'out ÷ unique in: reasoning — · tool calls ≈0.00× · content 1.00×'
+
+
+def test_split_lines_count_a_missing_tool_calls_field_as_no_tool_calls():
+    stats = collect_output_split_stats([
+        vllm_entry(1, prompt_tokens=100, predicted_tokens=100, cached_tokens=0,
+                   reasoning_tokens=40, tool_calls='__absent__'),
+    ])
+    lines = plain(build_output_split_lines(stats))
+    assert lines == [
+        'unique in 100  ·  out 100  ·  out : unique in 1.00× (100% of unique in)',
+        'out split: reasoning 40 (40% of out) · tool calls ≈0 (0% of out) · content 60 (60% of out)',
+        'out ÷ unique in: reasoning 0.40× · tool calls ≈0.00× · content 0.60×',
+    ]
+
+
+def test_split_lines_handle_no_output():
+    stats = collect_output_split_stats([vllm_entry(1, prompt_tokens=0, predicted_tokens=0,
+                                                   cached_tokens=0, tool_calls=[])])
+    lines = plain(build_output_split_lines(stats))
+    assert lines[0] == 'unique in 0  ·  out 0  ·  out : unique in —'
+    assert lines[1] == 'out split: reasoning — · tool calls ≈0 · content 0'
+    assert lines[2] == 'out ÷ unique in: reasoning — · tool calls — · content —'
