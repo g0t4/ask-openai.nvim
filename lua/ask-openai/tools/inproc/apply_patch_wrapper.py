@@ -52,6 +52,7 @@ def main() -> None:
     content = re.sub(r"(^\*\*\* End Patch$\n*){2,}", "*** End Patch\n", content, flags=re.MULTILINE)  # https://regexr.com/8j95j
 
     # Qwen sometimes starts directly with the first file operation.
+    # Failed call and successful retry: https://github.com/g0t4/datasets/blob/6e102a6f7460b85495fbd3856bd8db619e288039/ask_traces/agents/2026-12/2026-12-08_003/1796787921-trace.jsonl#L124-L127
     first_line = content.partition("\n")[0]
     if (re.fullmatch(r"\*\*\* (?:Add|Update|Delete) File: \S.*", first_line)
             and content.rstrip("\n").endswith("\n*** End Patch")):
