@@ -722,6 +722,11 @@ function AgentsFrontend.on_parsed_data_sse(sse_wrapped)
     end
 
     if sse_wrapped:has_choice() then
+        -- FYI curl backend already accumulated this chunk onto request.curl_accum
+        -- (see Curl.on_one_data_value), so the only work left here is to redraw the
+        -- streaming message; bailing out without redrawing means no tokens show up
+        -- until the completion is finished
+        update_ui_chat_viewer(trace)
         return
     end
     live_trace_stream.changed(trace, sse_wrapped:model())
