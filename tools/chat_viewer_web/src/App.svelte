@@ -117,7 +117,10 @@
 
     return {
       userMessage: content,
-      assistantResponse: assistantContent.trim()
+      // No trim: the completion splices in verbatim, so its leading and
+      // trailing whitespace is part of the code (trimming mangles indented
+      // completions the same way it broke the edit-prediction anchor)
+      assistantResponse: assistantContent
     }
   })
 
