@@ -9,6 +9,11 @@ description: commandline AI chat (thread) viewer written in python, used to revi
 - <tools/chat_viewer/timings_test.py> tests for the timings module
 - <tools/chat_viewer/markdown_utils.py> helper for splitting H2 markdown sections
 - <tools/chat_viewer/markdown_utils_test.py> tests for markdown utils
+- <tools/chat_viewer/edit_prediction.py> Edit Predictions anchor alignment + `build_edit_patch`
+  (unified patch of the code shown before → after the suggestion; `b''` = no-op, `None` = unaligned)
+- TLDR Edit Predictions render through `wes.diff.side_by_side.render_side_by_side`
+  (the `wes-diff -y` pipeline; `wes_package` installed in the repo `.venv`, editable
+  from the dotfiles repo). See `.agents/local/recaps/2026-12-09-wes-diff-viewers.md`.
 
 ## Test structure:
 - Test files use `_test.py` suffix next to their module (i.e., `foo.py` next to `foo_test.py`)
