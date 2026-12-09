@@ -6,6 +6,7 @@ Explore offering the same agent a repair turn after selected failures. Reuse the
 
 For a design session:
 
+- Try a narrow trigger first. Offer repair only when the tool arguments are large and the failure is incidental to the task. A long edit rejected for a misplaced patch delimiter is a candidate. The same rejection during a test of malformed patches is useful evidence. Use past traces to pick a size threshold and compare against ordinary recovery.
 - Which failures are safe to retry? A parser rejecting a call before execution is a promising first case. A command that already changed files needs different handling.
 - When does the failure carry information worth keeping, such as an intentional probe or a test expected to fail?
 - Could we keep the original attempt and its link to the repair in the raw event log while replacing it in the model-facing history and exported conversation? How would tool-call IDs and any sibling calls stay consistent?
