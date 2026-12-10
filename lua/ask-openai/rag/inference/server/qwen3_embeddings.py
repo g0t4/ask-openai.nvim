@@ -118,6 +118,8 @@ class EncodeMeta:
 # trivial batches), so big requests are split into MANY similar-length sub-batches to
 # amortize it. Groups keep size ratio <= LENGTH_GROUP_RATIO to minimize padding waste and
 # stay within per-forward budgets so one huge request can't blow activation VRAM.
+# FYI MAX_TOKENS_PER_FORWARD also guards the single-forward path (see
+# _prefer_length_grouping) so no forward ever exceeds the budget, grouped or not.
 LENGTH_GROUP_RATIO = 1.25
 MAX_SEQUENCES_PER_FORWARD = 64
 MAX_TOKENS_PER_FORWARD = 32_768
@@ -175,6 +177,13 @@ def _prefer_length_grouping(lengths: list[int]) -> bool:
     """
     if len(lengths) <= 1:
         return False
+    # VRAM guard: the single-padded-forward path BYPASSES the per-forward token budget
+    # the grouping path enforces, and the cost model below only weighs time, not memory.
+    # Never let a single forward's padded total exceed the budget either, or a batch of
+    # many long chunks could OOM the GPU (e.g. 512 x ~6000-token chunks = ~3M tokens).
+    single_forward_padded_tokens = len(lengths) * max(lengths)
+    if single_forward_padded_tokens > MAX_TOKENS_PER_FORWARD:
+        return True
     single_forward_estimate = FIXED_FORWARD_COST_MS + len(lengths) * max(lengths) * MARGINAL_TOKEN_COST_MS
     groups = _group_by_similar_length(lengths)
     grouped_estimate = sum(
