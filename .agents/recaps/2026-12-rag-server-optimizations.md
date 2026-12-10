@@ -216,6 +216,17 @@ Single 1000-chunk request (the "big batch"), server `--memory` logs (clean-GPU r
 - GPU0 headroom: 93GB free with the GPU exclusive (peak 3.10GB is very safe; even the
   shared-GPU ~18GB headroom covered it with room to spare).
 
+**What `hotpath_done` release actually costs (measured)**: `empty_cache()` does NOT unload
+CUDA kernels — they live in the CUDA context until process/context death (a service
+restart). Verified by timing 8-tiny-chunk encodes: steady 11.9ms; immediately after
+release 70.9ms (mostly the server's own cleanup — synchronize + empty_cache + gc.collect —
+blocking the event loop while the next request queues); settled after release ~26ms decaying
+to ~17ms (fresh `cudaMalloc` for allocator segments + cuBLAS workspace + warm-up). A real
+kernel reload would be a sustained hundreds-of-ms spike, not a decaying one-time bump. So
+the force-release trade is: free VRAM for other tenants ↔ a ~15ms one-time re-alloc bump
+on the next batch. (If torch.compile is ever adopted: its Triton/inductor caches also
+survive empty_cache — in-process + on-disk; only a restart loses the in-process half.)
+
 ## Attempted / considered, not done
 
 - **Binary float32 embeddings** (replace msgpack list-of-floats): serialize+send are only
