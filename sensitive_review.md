@@ -38,9 +38,10 @@ else sneaks in unreviewed).
 
 - Run **gitleaks** (or equivalent secret scanner) over new commits before pushing,
   especially recaps under `.agents/`.
-- Known gitleaks false positive: the `generic-api-key` rule matches the prose
-  "L2-normalized." in `.agents/recaps/2026-12-rag-server-optimizations.md` (harmless
-  ML terminology, not a credential).
+- Known gitleaks gotcha: the `generic-api-key` rule false-positives on prose shaped
+  like "<…>token <word>…, <10+ char word>." (keyword `token` + comma + a long
+  word looks like `token = secret`). The RAG recap was rephrased to avoid it; keep
+  secret-ish keywords away from `:`/`,` + long words in docs.
 - Note: hostnames like `build21.lan` and service URLs already exist in tracked files
   (e.g. `lua/ask-openai/config/init.lua`) on `origin/master`, so those are baseline,
   not new disclosures.
