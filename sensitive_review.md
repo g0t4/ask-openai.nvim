@@ -45,3 +45,12 @@ else sneaks in unreviewed).
 - Note: hostnames like `build21.lan` and service URLs already exist in tracked files
   (e.g. `lua/ask-openai/config/init.lua`) on `origin/master`, so those are baseline,
   not new disclosures.
+
+## Push & history policy
+
+- **Never push.** Agents must never run `git push`; pushing is the user's own checklist
+  gate (they review first). Committing locally is fine.
+- **Rewriting *unpushed* local history is OK** when it removes a sensitive leak or a
+  false-positive trigger (e.g. the 2026-12-10 rebase that rephrased a recap line to
+  silence a gitleaks false positive across the unpushed commits). Only unpushed commits
+  — never rewrite anything already on `origin/master`.

@@ -18,3 +18,9 @@ trimmed completion loses its anchor's indent and silently aligns to the wrong li
 edit). Trailing whitespace splices into the hole verbatim too. If trimming seems needed for display, do it
 at the render edge, never on the data the alignment consumes. (See the 1796695530 trace bug: web viewer
 reported a real edit as "identical to the code shown" after `.trim()` broke the anchor.)
+
+# Never push
+
+Never run `git push` (or any command that publishes commits). Pushing is the user's own
+checklist gate — they review first, then push. Committing locally is fine; pushing is not.
+See `sensitive_review.md` for the public-repo review policy.
