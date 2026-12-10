@@ -68,9 +68,9 @@ def colorful_ms(ms: float) -> str:
 def log_phase_breakdown(phase_ms: dict[str, float], total_ms: float) -> None:
     """One line per request showing where request time actually goes (see inference/client/bench.py)."""
     parts = " ".join(f"{name}={value:.2f}" for name, value in phase_ms.items())
-    rich.print(f"[dim]phases(ms): {parts} total={total_ms:.2f}[/]")
+    rich.print(f"[dim]phases(ms): {parts} total={total_ms:.2f}[/]", soft_wrap=True)
 
-def dump_token_details(input_ids, input_texts):
+def dump_token_details(input_texts):
     if not logger.isEnabledFor(logging.DEBUG):
         return
 
@@ -93,7 +93,7 @@ def dump_token_details(input_ids, input_texts):
     rich.print(f"  wasted_tokens={wasted_tokens_percent:.2f}%")
 
     # if logger.isEnabledFor(logging.DEBUG):
-    #     logger.debug(f"  input_ids={input_ids}")
+    #     logger.debug(f"  input_ids={...}")
 
 def enable_keepalive(writer: asyncio.StreamWriter):
     # for py3.12 and older, keep alive must be set on socket level
@@ -160,18 +160,16 @@ async def on_client_connected(reader: asyncio.StreamReader, writer: asyncio.Stre
         if request_type == 'embed':
             texts = request['texts']
             # PRN async encode?... really all I want async for is in the LSP to cancel pending buf_requests... this server side was just practice for asyncifying socket
-            embeddings, input_ids, encode_phase_ms = qwen3_embeddings.encode(texts)
+            embeddings, meta, encode_phase_ms = qwen3_embeddings.encode(texts)
             phase_ms.update(encode_phase_ms)
-            token_count_since_restart += sum(len(seq) for seq in input_ids)
+            token_count_since_restart += meta.total_tokens
             with Timer() as serialize_timer:
                 response = {'embeddings': embeddings.tolist()}
             phase_ms["serialize"] = serialize_timer.elapsed_ms()
 
             def after_send():
-                num_sequences = len(input_ids)
-                num_tokens = len(input_ids[0])
-                rich.print(f"[blue]embedded {num_sequences} sequences of {num_tokens} tokens in {colorful_ms(operation_elapsed_ms)} ms")
-                dump_token_details(input_ids, texts)
+                rich.print(f"[blue]embedded {meta.num_sequences} sequences (max {meta.max_seq_len} tokens, {meta.num_forwards} forwards) in {colorful_ms(operation_elapsed_ms)} ms")
+                dump_token_details(texts)
                 qwen3_embeddings.dump_device_memory_stats()
 
         elif request_type == 'rerank':
