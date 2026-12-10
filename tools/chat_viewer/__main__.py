@@ -16,6 +16,7 @@ from tools.chat_viewer.message_panel import construct_message_panel
 from wes.syntax import load_palette, markdown_tables
 from wes.syntax.highlighting import highlight_source
 from wes.syntax.neovim_highlight import NeovimSession
+from wes.diff.apply_patch import render_apply_patch
 from rich.panel import Panel
 from rich.padding import Padding
 from rich.pretty import Pretty
@@ -1258,6 +1259,15 @@ def _add_apply_patch(arguments: str, tree: TreeWrapper):
 
     if isinstance(parsed, dict) and "patch" in parsed:
         patch_content = str(parsed["patch"])
+        # Mirror the Clanker live display (dotfiles clanker_display.tool_panel):
+        # show the patch as a side-by-side diff via wes.diff, falling back to
+        # plain apply-patch syntax highlighting when the renderer declines it.
+        preview = render_apply_patch(patch_content, width=_apply_patch_preview_width())
+        if preview is not None:
+            # The renderer already wrapped every row to the budget width, so
+            # keep the ANSI as-is and never let rich re-wrap or crop it.
+            rendered = Text.from_ansi(preview.decode("utf-8").removesuffix("\n"), overflow="fold")
+            return child.add(rendered)
         try:
             syntax = _syntax(patch_content, "apply-patch")
             return child.add(syntax)
@@ -1268,6 +1278,18 @@ def _add_apply_patch(arguments: str, tree: TreeWrapper):
         return child.add(json.dumps(parsed, ensure_ascii=False))
 
     return child.add(str(parsed))
+
+
+def _apply_patch_preview_width() -> int:
+    """Horizontal budget for the side-by-side apply_patch preview.
+
+    Mirrors ``construct_message_panel`` in full-width borderless mode: the tool
+    panel spans 90% of the console and adds 4 columns of padding, and the tree
+    adds a 4-column guide per level (call title + preview child = 8). The 160
+    column lane cap matches the Clanker live display.
+    """
+    lane = min(int(_console.width * 0.9), 160)
+    return lane - 4 - 8
 
 
 _source_highlight_session = NeovimSession()

@@ -90,22 +90,39 @@ def test_run_bash_uses_neovim_function_call_color_for_external_commands():
     assert f"{foreground('text')}mstatus" in ansi
 
 
-def test_apply_patch_preserves_directives_and_uses_shared_diff_colors():
+def test_apply_patch_renders_side_by_side_with_shared_diff_colors():
     patch = '*** Begin Patch\n*** Add File: new.py\n+hello\n*** Update File: old.py\n*** Move to: renamed.py\n@@\n-old\n+new\n context\n*** Delete File: gone.py\n*** End Patch\n'
+    tree = TreeWrapper.hidden_root()
+    add_tool_call_request('apply_patch', json.dumps({'patch': patch}), tree)
+    snippet = tree.children[0].children[0].label
+    # wes.diff.apply_patch renders a side-by-side preview (like the Clanker
+    # live display) instead of the raw patch syntax highlighting
+    assert isinstance(snippet, Text)
+    plain = snippet.plain
+    assert 'Added new.py' in plain
+    assert 'Renamed old.py → renamed.py' in plain
+    assert 'Deleted gone.py' in plain
+    output = io.StringIO()
+    Console(file=output, force_terminal=True, no_color=False, color_system='truecolor', width=120).print(tree)
+    ansi = output.getvalue()
+    for role, line in (
+        ('diff_add', 'Added new.py'),
+        ('diff_rename', 'Renamed old.py → renamed.py'),
+        ('diff_delete', 'Deleted gone.py'),
+        ('diff_hunk', '@@'),
+    ):
+        assert re.search(rf'\x1b\[{foreground(role)}(?:;\d+)*m[^\x1b]*{re.escape(line)}', ansi)
+    # changed lines get word-level emphasis (fg + bg) on each pane
+    assert re.search(rf'\x1b\[{foreground("diff_delete")};48;2;\d+;\d+;\d+mold', ansi)
+    assert re.search(rf'\x1b\[{foreground("diff_add")};48;2;\d+;\d+;\d+mnew', ansi)
+
+
+def test_apply_patch_falls_back_to_syntax_highlighting_for_unrenderable_payload():
+    # missing *** End Patch => render_apply_patch declines => raw apply-patch highlighting
+    patch = '*** Begin Patch\n*** Update File: old.py\n@@\n-old\n+new\n'
     tree = TreeWrapper.hidden_root()
     add_tool_call_request('apply_patch', json.dumps({'patch': patch}), tree)
     snippet = tree.children[0].children[0].label
     assert isinstance(snippet, Syntax)
     assert snippet.code == patch
     assert snippet.lexer.name == 'Apply Patch'
-    output = io.StringIO()
-    Console(file=output, force_terminal=True, no_color=False, color_system='truecolor', width=120).print(tree)
-    ansi = output.getvalue()
-    for role, line in (
-        ('diff_add', '+hello'),
-        ('diff_delete', '-old'),
-        ('diff_header', '*** Update File: old.py'),
-        ('diff_hunk', '@@'),
-    ):
-        assert re.search(rf'\x1b\[{foreground(role)}(?:;\d+)*m{re.escape(line)}', ansi)
-    assert '*** Move to: renamed.py' in re.sub(r'\x1b\[[0-9;]*m', '', ansi)
