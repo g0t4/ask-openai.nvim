@@ -68,7 +68,9 @@ def colorful_ms(ms: float) -> str:
 def log_phase_breakdown(phase_ms: dict[str, float], total_ms: float) -> None:
     """One line per request showing where request time actually goes (see inference/client/bench.py)."""
     parts = " ".join(f"{name}={value:.2f}" for name, value in phase_ms.items())
-    rich.print(f"[dim]phases(ms): {parts} total={total_ms:.2f}[/]", soft_wrap=True)
+    # plain print (no rich): this line is machine-parsed from the journal, so it must not
+    # wrap at console width, and rich.print here does not accept soft_wrap
+    print(f"phases(ms): {parts} total={total_ms:.2f}")
 
 def dump_token_details(input_texts):
     if not logger.isEnabledFor(logging.DEBUG):
