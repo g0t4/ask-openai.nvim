@@ -58,7 +58,8 @@ function AgentWindow.new()
 
     ---@type FloatWindowOptions
     local opts = {
-        filetype = "markdown",
+        -- TODO!!! test nvim performance in terms of lag with extmarks with and without markdown filetype, use and old trace to quantify... agent should do this
+        -- filetype = "markdown",
         buffer_name = 'AskAgent',
     }
 
