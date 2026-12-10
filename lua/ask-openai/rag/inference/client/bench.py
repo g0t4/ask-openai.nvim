@@ -227,12 +227,12 @@ def load_set(set_name: str) -> list[PoolChunk]:
 
 
 async def encode_batch_timed(
+    client: AsyncInferenceClient,
     set_name: str, batch_size: int, repeat: int, batch_index: int,
-    texts: list[str], host: str, port: int,
+    texts: list[str],
 ) -> BatchResult:
     start = time.perf_counter()
-    async with AsyncInferenceClient(host=host, port=port) as client:
-        vectors = await client.encode({"texts": texts})
+    vectors = await client.encode({"texts": texts})
     wall_ms = (time.perf_counter() - start) * 1000
 
     if vectors is None:
@@ -246,24 +246,34 @@ async def encode_batch_timed(
 
 async def run_set(
     set_name: str, chunks: list[PoolChunk], batch_size: int, repeat: int,
-    host: str, port: int, hotpath_done_between_repeats: bool,
+    host: str, port: int, hotpath_done_between_repeats: bool, connection_mode: str,
 ) -> list[BatchResult]:
     batch_texts_all = [chunk.text for chunk in chunks]
     stats = set_stats(set_name, chunks)
     num_batches = (len(chunks) + batch_size - 1) // batch_size
     print(f"\n== {set_name}: {len(chunks)} chunks, batch_size={batch_size} "
-          f"({num_batches} batches/repeat), repeat={repeat}, "
+          f"({num_batches} batches/repeat), repeat={repeat}, connection={connection_mode}, "
           f"chars {stats['chars_min']}..{stats['chars_max']} (ratio {stats['size_ratio_max_over_min']})")
 
     results: list[BatchResult] = []
     for repeat_number in range(repeat):
         repeat_start = time.perf_counter()
-        for batch_index, batch_start in enumerate(range(0, len(batch_texts_all), batch_size)):
-            batch = batch_texts_all[batch_start:batch_start + batch_size]
-            result = await encode_batch_timed(
-                set_name, batch_size, repeat_number, batch_index, batch, host, port
-            )
-            results.append(result)
+        if connection_mode == "reused":
+            # mirrors production: one connection for every batch of the run
+            async with AsyncInferenceClient(host=host, port=port) as client:
+                for batch_index, batch_start in enumerate(range(0, len(batch_texts_all), batch_size)):
+                    batch = batch_texts_all[batch_start:batch_start + batch_size]
+                    results.append(await encode_batch_timed(
+                        client, set_name, batch_size, repeat_number, batch_index, batch
+                    ))
+        else:
+            # legacy production behavior: new connection per batch
+            for batch_index, batch_start in enumerate(range(0, len(batch_texts_all), batch_size)):
+                batch = batch_texts_all[batch_start:batch_start + batch_size]
+                async with AsyncInferenceClient(host=host, port=port) as client:
+                    results.append(await encode_batch_timed(
+                        client, set_name, batch_size, repeat_number, batch_index, batch
+                    ))
         repeat_wall_ms = (time.perf_counter() - repeat_start) * 1000
         print(f"  repeat {repeat_number}: {repeat_wall_ms:.1f} ms total "
               f"({repeat_wall_ms / len(chunks):.2f} ms/chunk)")
@@ -298,15 +308,15 @@ async def signal_hotpath_done(host: str, port: int) -> None:
 
 async def run_benchmark(
     set_names: list[str], batch_size: int, repeat: int,
-    host: str, port: int, hotpath_done_between_repeats: bool,
+    host: str, port: int, hotpath_done_between_repeats: bool, connection_mode: str,
 ) -> None:
-    print(f"bench: host={host}:{port} batch_size={batch_size} repeat={repeat} "
+    print(f"bench: host={host}:{port} batch_size={batch_size} repeat={repeat} connection={connection_mode} "
           f"fixtures={fixtures_dir()}")
     all_results: list[BatchResult] = []
     for set_name in set_names:
         chunks = load_set(set_name)
         results = await run_set(
-            set_name, chunks, batch_size, repeat, host, port, hotpath_done_between_repeats
+            set_name, chunks, batch_size, repeat, host, port, hotpath_done_between_repeats, connection_mode
         )
         all_results.extend(results)
     report_markdown(all_results)
@@ -328,6 +338,7 @@ async def probe_overhead(host: str, port: int, repeat: int) -> None:
 
     one_ms_list: list[float] = []
     eight_ms_list: list[float] = []
+    eight_reused_ms_list: list[float] = []
     for _ in range(repeat):
         start = time.perf_counter()
         async with AsyncInferenceClient(host=host, port=port) as client:
@@ -339,6 +350,13 @@ async def probe_overhead(host: str, port: int, repeat: int) -> None:
             await client.encode({"texts": [tiny_text] * 8})
         eight_ms_list.append((time.perf_counter() - start) * 1000)
 
+        # reused connection: one connect, then `repeat` encodes on the same connection
+        async with AsyncInferenceClient(host=host, port=port) as client:
+            for _ in range(repeat):
+                start = time.perf_counter()
+                await client.encode({"texts": [tiny_text] * 8})
+                eight_reused_ms_list.append((time.perf_counter() - start) * 1000)
+
     print("## Probe (tiny payloads, isolates fixed overhead)\n")
     print(f"| op | median_ms | mean_ms | min_ms | max_ms |")
     print(f"|----|-----------|---------|--------|--------|")
@@ -346,6 +364,7 @@ async def probe_overhead(host: str, port: int, repeat: int) -> None:
         ("tcp connect+close", connect_ms_list),
         ("encode 1 tiny chunk", one_ms_list),
         ("encode 8 tiny chunks", eight_ms_list),
+        ("encode 8 tiny chunks (reused conn)", eight_reused_ms_list),
     ]:
         print(f"| {label} | {statistics.median(samples):.2f} | {statistics.mean(samples):.2f} | "
               f"{min(samples):.2f} | {max(samples):.2f} |")
@@ -360,10 +379,15 @@ def main() -> None:
     fixtures_parser.add_argument("--target-chars", type=int, default=None, help="default: pool median char length")
 
     def add_run_args(run_parser: argparse.ArgumentParser) -> None:
-        run_parser.add_argument("--batch-size", type=int, default=8, help="encode batch size (production default: 8)")
+        run_parser.add_argument("--batch-size", type=int, default=8, help="encode batch size for this bench run (production default is now 512, see embedder.DEFAULT_ENCODE_BATCH_SIZE)")
         run_parser.add_argument("--repeat", type=int, default=3)
         run_parser.add_argument("--host", default=DEFAULT_HOST)
         run_parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+        run_parser.add_argument(
+            "--connection", choices=["reused", "per-batch"], default="reused",
+            help="reused: one connection for the whole run (new production behavior); "
+                 "per-batch: new connection per batch (legacy)",
+        )
         run_parser.add_argument(
             "--hotpath-done", action="store_true",
             help="signal the server to release caches between repeats (and at the end)",
@@ -394,7 +418,7 @@ def main() -> None:
 
     set_names = [args.set_name] if args.command == "run" else [*UNIFORM_SET_SPECS.keys(), "mixed_8"]
     asyncio.run(run_benchmark(
-        set_names, args.batch_size, args.repeat, args.host, args.port, args.hotpath_done
+        set_names, args.batch_size, args.repeat, args.host, args.port, args.hotpath_done, args.connection
     ))
 
 

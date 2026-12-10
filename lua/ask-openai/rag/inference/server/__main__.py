@@ -137,79 +137,89 @@ async def hotpath_done():
 
 async def on_client_connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     logger.info("client connected")
-    # PRN consider longer lived (i.e. all request batches for one round of semantic_grep)
+    # FYI connection is long-lived now: client may send several requests (batches) on it,
+    # server answers each and loops back to recv until the client closes (EOF)
 
     enable_keepalive(writer)
 
-    # TODO pass timeout values to read/drain?
-    with Timer() as recv_timer:
-        request = await recv_len_then_msg_async(reader)
-    if request is None:
-        logger.warning("empty request, disconnecting")
-        return await disconnect(writer)
-
-    request_type = request['type']
-    phase_ms: dict[str, float] = {"recv": recv_timer.elapsed_ms()}
-
-    def after_send():
-        pass
-
     global token_count_since_restart
-    with Timer() as encode_timer:
-        # PRN split out this section to a socket agnostic dispatcher
-        # TODO handle OutOfMemoryError: CUDA out of memory. Tried to allocate 4.1 GiB... (replicate and make sure warning gets to LSP client so it shows in neovim)
-        #   add error message to response
-        if request_type == 'embed':
-            texts = request['texts']
-            # PRN async encode?... really all I want async for is in the LSP to cancel pending buf_requests... this server side was just practice for asyncifying socket
-            embeddings, meta, encode_phase_ms = qwen3_embeddings.encode(texts)
-            phase_ms.update(encode_phase_ms)
-            token_count_since_restart += meta.total_tokens
-            with Timer() as serialize_timer:
-                response = {'embeddings': embeddings.tolist()}
-            phase_ms["serialize"] = serialize_timer.elapsed_ms()
+    try:
+        while True:
+            # TODO pass timeout values to read/drain?
+            try:
+                with Timer() as recv_timer:
+                    request = await recv_len_then_msg_async(reader)
+            except (asyncio.IncompleteReadError, ConnectionError):
+                # client closed the connection (normal end of a reused-connection session)
+                logger.info("client disconnected")
+                return
+            if request is None:
+                logger.warning("empty request, disconnecting")
+                return await disconnect(writer)
+
+            request_type = request['type']
+            phase_ms: dict[str, float] = {"recv": recv_timer.elapsed_ms()}
 
             def after_send():
-                rich.print(f"[blue]embedded {meta.num_sequences} sequences (max {meta.max_seq_len} tokens, {meta.num_forwards} forwards) in {colorful_ms(operation_elapsed_ms)} ms")
-                dump_token_details(texts)
-                qwen3_embeddings.dump_device_memory_stats()
+                pass
 
-        elif request_type == 'rerank':
-            instruct: str = request['instruct']
-            query: str = request['query']
-            docs: list[str] = request['docs']
-            # PRN async rerank?
-            scores, input_ids = qwen3_rerank.rerank(instruct, query, docs)
-            token_count_since_restart += sum(len(seq) for seq in input_ids)
-            response = {'scores': scores}
+            with Timer() as encode_timer:
+                # PRN split out this section to a socket agnostic dispatcher
+                # TODO handle OutOfMemoryError: CUDA out of memory. Tried to allocate 4.1 GiB... (replicate and make sure warning gets to LSP client so it shows in neovim)
+                #   add error message to response
+                if request_type == 'embed':
+                    texts = request['texts']
+                    # PRN async encode?... really all I want async for is in the LSP to cancel pending buf_requests... this server side was just practice for asyncifying socket
+                    embeddings, meta, encode_phase_ms = qwen3_embeddings.encode(texts)
+                    phase_ms.update(encode_phase_ms)
+                    token_count_since_restart += meta.total_tokens
+                    with Timer() as serialize_timer:
+                        response = {'embeddings': embeddings.tolist()}
+                    phase_ms["serialize"] = serialize_timer.elapsed_ms()
 
-            def after_send():
-                num_docs = len(docs)
-                num_tokens = len(input_ids[0])
-                rich.print(f"[blue]re-ranked {num_docs} docs of {num_tokens=} tokens in {colorful_ms(operation_elapsed_ms)} ms")
-                qwen3_embeddings.dump_device_memory_stats()  # FYI shows for devices (not model specific), so assuming I am hitting the same current_device then I should be fine to cover everything
+                    def after_send():
+                        rich.print(f"[blue]embedded {meta.num_sequences} sequences (max {meta.max_seq_len} tokens, {meta.num_forwards} forwards) in {colorful_ms(operation_elapsed_ms)} ms")
+                        dump_token_details(texts)
+                        qwen3_embeddings.dump_device_memory_stats()
 
-        elif request_type == "hotpath_done":
-            # no response
-            await disconnect(writer)
-            await hotpath_done()  # TODO is this blocking client still?
-            return
+                elif request_type == 'rerank':
+                    instruct: str = request['instruct']
+                    query: str = request['query']
+                    docs: list[str] = request['docs']
+                    # PRN async rerank?
+                    scores, input_ids = qwen3_rerank.rerank(instruct, query, docs)
+                    token_count_since_restart += sum(len(seq) for seq in input_ids)
+                    response = {'scores': scores}
 
-        else:
-            logger.error(f'unsupported {request_type=}')
-            return await disconnect(writer)
+                    def after_send():
+                        num_docs = len(docs)
+                        num_tokens = len(input_ids[0])
+                        rich.print(f"[blue]re-ranked {num_docs} docs of {num_tokens=} tokens in {colorful_ms(operation_elapsed_ms)} ms")
+                        qwen3_embeddings.dump_device_memory_stats()  # FYI shows for devices (not model specific), so assuming I am hitting the same current_device then I should be fine to cover everything
 
-        # PRN combine encode and rerank! do batches of both! and can abort between too
+                elif request_type == "hotpath_done":
+                    # no response
+                    await disconnect(writer)
+                    await hotpath_done()  # TODO is this blocking client still?
+                    return
 
-    operation_elapsed_ms = encode_timer.elapsed_ms()
+                else:
+                    logger.error(f'unsupported {request_type=}')
+                    return await disconnect(writer)
 
-    with Timer() as send_timer:
-        await send_len_then_msg_async(writer, response)
-    phase_ms["send"] = send_timer.elapsed_ms()
-    await disconnect(writer)
+                # PRN combine encode and rerank! do batches of both! and can abort between too
 
-    log_phase_breakdown(phase_ms, operation_elapsed_ms + phase_ms["send"])
-    after_send()
+            operation_elapsed_ms = encode_timer.elapsed_ms()
+
+            with Timer() as send_timer:
+                await send_len_then_msg_async(writer, response)
+            phase_ms["send"] = send_timer.elapsed_ms()
+
+            log_phase_breakdown(phase_ms, operation_elapsed_ms + phase_ms["send"])
+            after_send()
+            # loop back to recv: client can keep sending batches on this connection
+    finally:
+        await disconnect(writer)
 
 async def main():
 

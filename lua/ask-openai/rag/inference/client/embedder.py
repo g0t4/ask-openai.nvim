@@ -6,6 +6,13 @@ import asyncio
 
 logger = get_logger(__name__)
 
+# Encoder batch size. The server splits big requests into length-grouped sub-batches
+# (inference/server/qwen3_embeddings.py), so large batches amortize the fixed ~11ms
+# per-forward cost: measured ~3.5x throughput vs batch_size=8 on a 1000-chunk set
+# (see .agents/recaps/2026-12-rag-server-optimizations.md). One connection is reused
+# for all batches of a single encode call (server loops on requests until EOF).
+DEFAULT_ENCODE_BATCH_SIZE = 512
+
 async def signal_hotpath_done_in_background() -> None:
     # FYI 0.01 ms if triggered in background
     # FYI 1 to 1.5ms if signal is sent while blocking response here (sans create_task)
@@ -15,29 +22,23 @@ async def signal_hotpath_done_in_background() -> None:
 
     asyncio.create_task(send_hotpath_in_background())
 
-async def _encode_batch(texts: list[str]) -> np.ndarray:
+async def _encode_batch(texts: list[str], batch_size: int = DEFAULT_ENCODE_BATCH_SIZE) -> np.ndarray:
     # PRN capture sequence length distribution data so I can see how variable it is
     #   and if small batch size would help to avoid padding for longest sequence in a bigger batch?
-    async def batched_encode(texts: list[str], batch_size: int = 8) -> np.ndarray:
-        # PRN? allow multiple encodes per connection! right now server closes after one!
-        # can add longer-lived connection (beyond this batch)
-        #   BUT only if timing shows its worthwhile
-        #   btw ok to let client complete an entire batch, that won't require server to handle multiple connections
-        #     only need multi connection handling IF I allow longer-lived connections (like for entire life of LS/indexer)
-        all_vecs = []
-        total = len(texts)
+    #   => server now length-groups big requests itself (qwen3_embeddings.encode), so this
+    #      client-side batching is just about bounding response size per request
+    all_vecs = []
+    total = len(texts)
+    # FYI one connection reused across all batches (server handles multiple requests per
+    #   connection now; it loops on recv until the client closes)
+    async with AsyncInferenceClient() as client:
         for i in range(0, total, batch_size):
-            # FYI right now this is a new connection PER batch
-            async with AsyncInferenceClient() as client:
-                logger.info(f"    batch {i}-{i+batch_size} of {total}")
-                batch = texts[i:i + batch_size]
-                vecs = await client.encode({"texts": batch})
-                all_vecs.append(vecs)
+            logger.info(f"    batch {i}-{i+batch_size} of {total}")
+            batch = texts[i:i + batch_size]
+            vecs = await client.encode({"texts": batch})
+            all_vecs.append(vecs)
 
-        return np.concatenate(all_vecs)
-
-    vecs_np = await batched_encode(texts)
-    return vecs_np
+    return np.concatenate(all_vecs)
 
 async def encode_passages(passages: list[str]) -> np.ndarray:
     # FYI Qwen3 has NO passage/document label, only query side has Query:/Instruct:

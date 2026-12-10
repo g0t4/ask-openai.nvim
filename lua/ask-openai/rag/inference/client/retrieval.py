@@ -193,13 +193,14 @@ async def semantic_grep(
 
     # * rerank batches
     BATCH_SIZE = 8
-    for batch_num in range(0, len(matches), BATCH_SIZE):
-        stopper.throw_if_stopped()
-        batch = matches[batch_num:batch_num + BATCH_SIZE]
-        docs = [rerank_document(c) for c in batch]
-        logger.info(f"{args.msgId} re-rank batch {batch_num} len={len(batch)}")
+    # FYI one connection reused across all rerank batches (server loops on requests until EOF)
+    async with AsyncInferenceClient() as client:
+        for batch_num in range(0, len(matches), BATCH_SIZE):
+            stopper.throw_if_stopped()
+            batch = matches[batch_num:batch_num + BATCH_SIZE]
+            docs = [rerank_document(c) for c in batch]
+            logger.info(f"{args.msgId} re-rank batch {batch_num} len={len(batch)}")
 
-        async with AsyncInferenceClient() as client:
             request = RerankRequest(instruct=instruct, query=args.query, docs=docs)
             scores = await client.rerank(request)
             if not scores:
