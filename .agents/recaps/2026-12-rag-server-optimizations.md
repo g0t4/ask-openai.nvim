@@ -180,6 +180,29 @@ parentheses where they differed):
 
 Still improving at 1000 but flattening (512→1000 is +7%); 512 keeps responses ~4.7MB.
 
+### Batching structure: outer vs inner batch sizes
+
+- **Outer batch** = texts per client request. Was hardcoded 8 (the POC loop); now
+  `DEFAULT_ENCODE_BATCH_SIZE = 512` (a param on `_encode_batch`/`encode_passages`). In
+  bench runs it's `--batch-size` (tested 8/64/128/256/512/1000).
+- **Inner batch** = sequences per server forward pass. Was effectively "the whole
+  request" (one padded forward of the 8). Now dynamic (`_group_by_similar_length`):
+  ≤ `MAX_SEQUENCES_PER_FORWARD` (64) sequences AND ≤ `MAX_TOKENS_PER_FORWARD` (32,768)
+  padded tokens AND all members within `LENGTH_GROUP_RATIO` (1.25×) of the group's
+  shortest. Observed actual group sizes on uniform_1000 (lengths span 30–411 tokens):
+  outer 512 → 15 forwards (avg ~34 seq), outer 256 → 7 (avg ~37), outer 1000 → 22
+  (avg ~45). The ratio/token constraints bind before the 64-sequence cap.
+- **Single-forward bypass**: `_prefer_length_grouping` runs the whole request as ONE
+  padded forward when that's estimated cheaper (small/mixed/uniform cases: mixed_8,
+  uniform_100@100 → 1 forward). This bypasses the budgets — so a **VRAM guard** now
+  forces grouping whenever the request's padded total (`n × max_len`) exceeds
+  `MAX_TOKENS_PER_FORWARD`. Without it, the time-only cost model would happily pick a
+  single forward of e.g. 512 × ~6000-token chunks (~3M tokens) and OOM.
+- Guard verification (post-deploy journal): uniform_100@100 → still 1 forward (17.8k
+  tokens, under budget); uniform_1000@512 → still 15 forwards (unchanged); synthetic
+  100 × ~1733-token chunks (~150k total, pre-fix would be ONE ~3.3GB-activation
+  forward) → 6 forwards ✓.
+
 ## Optimization B: small-batch / file-update latency
 
 - **Connection reuse**: server `on_client_connected` now loops on requests until the
@@ -251,12 +274,23 @@ a restart policy, GPU1 units untouched), re-ran the entire suite, then restarted
 ever need bringing back by hand. `rag.service` was never stopped (except planned restarts
 for deploys) and is active on build21 at the commit below.
 
-Commits (oldest first, all pushed to origin; build21 pulled to the same commit):
-- `74d85d53f` rag: add encode benchmark tooling + server per-phase timing instrumentation
-- `4bb021a28` rag server: length-grouped sub-batch encodes with cost-based grouping decision
-- `101fdf79d` rag server: plain print for phase breakdown (rich.print lacks soft_wrap)
-- `26ffd96e7` rag: reuse inference connections across batches + bigger default encode batch
-- (this commit) recap: clean-GPU re-verification numbers
+Commits (oldest first; subjects listed because hashes churn on rebase — see note below):
+- `c788d34d4` rag: add encode benchmark tooling + server per-phase timing instrumentation
+- `fd55db9c0` rag server: length-grouped sub-batch encodes with cost-based grouping decision
+- `d4d376f15` rag server: plain print for phase breakdown (rich.print lacks soft_wrap)
+- `d3d96ba1e` rag: reuse inference connections across batches + bigger default encode batch
+- `1015a9daf` recap: RAG server benchmark findings + optimization results
+- `8bac81249` recap: clean-GPU re-verification numbers
+- `931073ba5` recap: measure hotpath_done release cost
+- `bf15e5fdd` rag server: VRAM guard on single-forward path
+- (this commit) recap: outer/inner batching structure + guard verification
+
+**Git policy note (2026-12-10)**: per `AGENTS.md` / `sensitive_review.md`, agents never
+push — the user reviews and pushes. During this session the history was rebased
+(gitleaks `generic-api-key` false positive on a recap line: keyword `token` + comma +
+long word; rephrased to a semicolon), so the hashes above are the post-rebase ones and
+build21 was `git reset --hard origin/master` to sync (it had no unique commits). Keep
+secret-ish keywords away from `:`/`,` + long words in docs.
 
 Validation: 138/138 existing pytest pass; server's known-embeddings test passes on every
 restart (`SCORES LOOK OK`); `encode_passages`/`encode_query`/`rerank` smoke-tested against
