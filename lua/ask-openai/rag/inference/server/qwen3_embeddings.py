@@ -8,7 +8,7 @@ from transformers import AutoTokenizer, AutoModel
 
 from inference.qwen3.known import get_known_inputs, verify_qwen3_known_embeddings
 from inference.server.helpers import auto_device
-from logs import get_logger, logging_fwk_to_console
+from logs import Timer, get_logger, logging_fwk_to_console
 
 logger = get_logger(__name__)
 enable_memory_logs = '--memory' in sys.argv
@@ -105,32 +105,52 @@ logger.info(f'[red bold] %s', model.device)
 
 torch.cuda.reset_peak_memory_stats()
 
-def encode(input_texts: list[str]) -> tuple[np.ndarray, list[list[np.int64]]]:
+def encode(input_texts: list[str]) -> tuple[np.ndarray, list[list[np.int64]], dict[str, float]]:
+    """Encode texts to L2-normalized embeddings.
+
+    Returns (norm ndarray [SEQ, DIM], input_ids as list-of-lists, per-phase ms timings).
+    Phase timings exist to find where request latency actually goes (see bench.py).
+    """
+    phase_ms: dict[str, float] = {}
 
     with torch.inference_mode():
-        batch_args = tokenizer(
-            input_texts,
-            padding=True,
-            truncation=True,
-            max_length=8192,
-            return_tensors="pt",
-        )
+        with Timer() as tokenize_timer:
+            batch_args = tokenizer(
+                input_texts,
+                padding=True,
+                truncation=True,
+                max_length=8192,
+                return_tensors="pt",
+            )
+        phase_ms["tokenize"] = tokenize_timer.elapsed_ms()
 
-        batch_args.to(model.device) # COMMENT OUT if using accelerate
-        outputs = model(**batch_args)
-        embeddings = last_token_pool(outputs.last_hidden_state, batch_args['attention_mask'])
-        norm: np.ndarray = F.normalize(embeddings, p=2, dim=1).cpu().numpy()
+        with Timer() as to_device_timer:
+            batch_args.to(model.device) # COMMENT OUT if using accelerate
+        phase_ms["to_device"] = to_device_timer.elapsed_ms()
+
+        with Timer() as forward_timer:
+            outputs = model(**batch_args)
+        phase_ms["forward"] = forward_timer.elapsed_ms()
+
+        with Timer() as post_timer:
+            embeddings = last_token_pool(outputs.last_hidden_state, batch_args['attention_mask'])
+            norm: np.ndarray = F.normalize(embeddings, p=2, dim=1).cpu().numpy()
+        phase_ms["post"] = post_timer.elapsed_ms()
 
         # norm is ndarray (SEQ,EMBEDDING DIMENSION) => fix usage of matrix multi in verify_qwen3_known_embeddings so I can do norm.tolist() here too
         # batch_args is a Tensor
-        return norm, batch_args['input_ids'].tolist()
+        with Timer() as input_ids_timer:
+            input_ids = batch_args['input_ids'].tolist()
+        phase_ms["input_ids_list"] = input_ids_timer.elapsed_ms()
+
+    return norm, input_ids, phase_ms
 
 def test_known_embeddings_in_process():
     from rich import print
 
     print("TESTING known embeddings from Qwen3 README...")
     input_texts = get_known_inputs()
-    embeddings, _ = encode(input_texts)
+    embeddings, _, _ = encode(input_texts)
     verify_qwen3_known_embeddings(embeddings, model_path)
 
 if __name__ == "__main__":

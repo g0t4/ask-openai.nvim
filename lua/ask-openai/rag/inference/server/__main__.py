@@ -65,6 +65,11 @@ def colorful_ms(ms: float) -> str:
         color = "yellow"
     return f"[{color}]{ms:.2f} ms[/]"
 
+def log_phase_breakdown(phase_ms: dict[str, float], total_ms: float) -> None:
+    """One line per request showing where request time actually goes (see inference/client/bench.py)."""
+    parts = " ".join(f"{name}={value:.2f}" for name, value in phase_ms.items())
+    rich.print(f"[dim]phases(ms): {parts} total={total_ms:.2f}[/]")
+
 def dump_token_details(input_ids, input_texts):
     if not logger.isEnabledFor(logging.DEBUG):
         return
@@ -135,12 +140,14 @@ async def on_client_connected(reader: asyncio.StreamReader, writer: asyncio.Stre
     enable_keepalive(writer)
 
     # TODO pass timeout values to read/drain?
-    request = await recv_len_then_msg_async(reader)
+    with Timer() as recv_timer:
+        request = await recv_len_then_msg_async(reader)
     if request is None:
         logger.warning("empty request, disconnecting")
         return await disconnect(writer)
 
     request_type = request['type']
+    phase_ms: dict[str, float] = {"recv": recv_timer.elapsed_ms()}
 
     def after_send():
         pass
@@ -153,9 +160,12 @@ async def on_client_connected(reader: asyncio.StreamReader, writer: asyncio.Stre
         if request_type == 'embed':
             texts = request['texts']
             # PRN async encode?... really all I want async for is in the LSP to cancel pending buf_requests... this server side was just practice for asyncifying socket
-            embeddings, input_ids = qwen3_embeddings.encode(texts)
+            embeddings, input_ids, encode_phase_ms = qwen3_embeddings.encode(texts)
+            phase_ms.update(encode_phase_ms)
             token_count_since_restart += sum(len(seq) for seq in input_ids)
-            response = {'embeddings': embeddings.tolist()}
+            with Timer() as serialize_timer:
+                response = {'embeddings': embeddings.tolist()}
+            phase_ms["serialize"] = serialize_timer.elapsed_ms()
 
             def after_send():
                 num_sequences = len(input_ids)
@@ -193,9 +203,12 @@ async def on_client_connected(reader: asyncio.StreamReader, writer: asyncio.Stre
 
     operation_elapsed_ms = encode_timer.elapsed_ms()
 
-    await send_len_then_msg_async(writer, response)
+    with Timer() as send_timer:
+        await send_len_then_msg_async(writer, response)
+    phase_ms["send"] = send_timer.elapsed_ms()
     await disconnect(writer)
 
+    log_phase_breakdown(phase_ms, operation_elapsed_ms + phase_ms["send"])
     after_send()
 
 async def main():

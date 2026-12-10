@@ -16,6 +16,10 @@ class RerankRequest:
 
 class AsyncInferenceClient:
 
+    def __init__(self, host: str = "rag.lan", port: int = 8015) -> None:
+        self.host = host
+        self.port = port
+
     async def disconnect(self):
         self.writer.close()
         await self.writer.wait_closed()
@@ -50,8 +54,8 @@ class AsyncInferenceClient:
 
     async def __aenter__(self):
         self.reader, self.writer = await open_connection(
-            host="rag.lan",
-            port=8015,
+            host=self.host,
+            port=self.port,
             family=socket.AF_INET,
         )
         return self

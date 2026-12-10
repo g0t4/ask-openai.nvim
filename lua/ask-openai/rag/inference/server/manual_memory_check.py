@@ -29,7 +29,7 @@ results = []
 # print(f"Outer loop iteration {iteration + 1}")
 for i, chunk in enumerate(chunks):
     print(f"Processing chunk {i+1}")
-    result = qwen3_embeddings.encode([chunk])
-    results.append(result)
+    norm, _, _ = qwen3_embeddings.encode([chunk])
+    results.append(norm)
 
 print("All chunks processed")
