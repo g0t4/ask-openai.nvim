@@ -7,6 +7,7 @@ local log = require("devtools.logs.logger"):universal()
 ---  i.e. tracking window ids, buffer numbers
 ---@class WindowController0Indexed
 ---@field window_id integer
+---@field _buffer_controller? BufferController0Indexed
 local WindowController0Indexed = {}
 -- just add setmetatable if you want to have a new super type for this too
 WindowController0Indexed.__index = WindowController0Indexed
@@ -80,7 +81,17 @@ function WindowController0Indexed:buffer()
     -- nvim_helpers.dump_windows()
     -- nvim_helpers.dump_buffers()
     local buffer_number = vim.api.nvim_win_get_buf(self.window_id)
-    return BufferController0Indexed.for_buffer(buffer_number)
+    -- FYI cache the controller per window: buffer-level bookkeeping (e.g. .folds)
+    -- must persist across calls. A fresh controller per call silently dropped it
+    -- (fold ranges never survived a replace, and expr folding read an empty list
+    -- every evaluation => folds never rendered while still paying full foldexpr
+    -- cost; see .agents/todos/investigate-nvim-harness-streaming-text-sluggish.md)
+    local cached = self._buffer_controller
+    if cached and cached.buffer_number == buffer_number then
+        return cached
+    end
+    self._buffer_controller = BufferController0Indexed.for_buffer(buffer_number)
+    return self._buffer_controller
 end
 
 function WindowController0Indexed:get_node_at_cursor()

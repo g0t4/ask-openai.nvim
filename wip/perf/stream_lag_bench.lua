@@ -19,7 +19,10 @@ package.path = package.path .. ";" .. HOME .. "/repos/github/g0t4/devtools.nvim/
 local TOTAL = tonumber(os.getenv("TOTAL")) or 2500
 local ARRIVAL_MS = tonumber(os.getenv("ARRIVAL_MS")) or 20
 local PHASE = os.getenv("PHASE") or "all"
-local FOLD_MANUAL = os.getenv("FOLD_MANUAL") == "1"
+-- FOLDMETHOD: "auto" (leave whatever window.lua sets - now manual) | "manual" | "expr"
+local FOLDMETHOD = os.getenv("FOLDMETHOD") or "auto"
+-- FOLDS_EVERY: add a fold=true mark every N lines (exercises manual fold reapply)
+local FOLDS_EVERY = tonumber(os.getenv("FOLDS_EVERY")) or 0
 
 local AgentWindow = require("ask-openai.agents.viewer.window")
 local LinesBuilder = require("ask-openai.agents.viewer.lines_builder")
@@ -39,6 +42,14 @@ local function build_turn_builder(accumulated)
                 hl_group = HLGroups.ASSISTANT,
             })
         end
+        if FOLDS_EVERY > 0 and i % FOLDS_EVERY == 0 then
+            table.insert(builder.marks, {
+                start_line_base0 = i - FOLDS_EVERY, start_col_base0 = 0,
+                end_line_base0 = i, end_col_base0 = 0,
+                hl_group = HLGroups.ASSISTANT,
+                fold = true,
+            })
+        end
     end
     return builder
 end
@@ -49,7 +60,7 @@ local function report(label, note, started_at, lags, services, phase_on_done)
     local total_ms = (vim.uv.hrtime() - started_at) / 1e6
     print(string.format("\n== %s: %d tokens ==\n   %s", label, TOTAL, note
         or string.format("arrival every %dms (%.0f tok/s)", ARRIVAL_MS, 1000 / ARRIVAL_MS)))
-    print(string.format("total wall: %.1f ms | tokens: %d", total_ms, #services))
+    print(string.format("total wall: %.1f ms | tokens: %d | folds_every: %d", total_ms, #services, FOLDS_EVERY))
     local function bucket_stats(from, to, name)
         local lag_sum, svc_sum, lag_max, n = 0, 0, 0, 0
         for i = from, to do
@@ -113,13 +124,21 @@ local function run_open_loop(label, service, phase_on_done)
     end)
 end
 
+local function apply_foldmethod_override(window)
+    if FOLDMETHOD == "manual" then
+        vim.wo[window.window_id].foldmethod = "manual"
+    elseif FOLDMETHOD == "expr" then
+        _G.BenchFolding = function() return "0" end
+        vim.wo[window.window_id].foldmethod = "expr"
+        vim.wo[window.window_id].foldexpr = "v:lua.BenchFolding()"
+    end
+end
+
 local function run_real(next_phase)
     local window = AgentWindow.new()
     window:open()
-    if FOLD_MANUAL then
-        vim.wo[window.window_id].foldmethod = "manual"
-    end
-    run_open_loop("REAL AgentWindow path", function(_, accumulated)
+    apply_foldmethod_override(window)
+    run_open_loop("REAL AgentWindow path" .. (FOLDMETHOD ~= "auto" and (" [foldmethod=" .. FOLDMETHOD .. "]") or " [foldmethod=" .. (vim.wo[window.window_id].foldmethod or "?") .. "]"), function(_, accumulated)
         local builder = build_turn_builder(accumulated)
         window:buffer():replace_with_styled_lines_after(0, builder)
     end, function()
@@ -178,6 +197,14 @@ local function flood_render_real(i)
                 hl_group = HLGroups.ASSISTANT,
             })
         end
+        if FOLDS_EVERY > 0 and j % FOLDS_EVERY == 0 then
+            table.insert(builder.marks, {
+                start_line_base0 = j - FOLDS_EVERY, start_col_base0 = 0,
+                end_line_base0 = j, end_col_base0 = 0,
+                hl_group = HLGroups.ASSISTANT,
+                fold = true,
+            })
+        end
     end
     window:buffer():replace_with_styled_lines_after(0, builder)
 end
@@ -198,10 +225,8 @@ local function run_flood_phase(kind, phase_on_done)
     else
         flood_window = AgentWindow.new()
         flood_window:open()
-        if FOLD_MANUAL then
-            vim.wo[flood_window.window_id].foldmethod = "manual"
-        end
-        run_flood("REAL AgentWindow path" .. (FOLD_MANUAL and " [foldmethod=manual]" or ""),
+        apply_foldmethod_override(flood_window)
+        run_flood("REAL AgentWindow path" .. (FOLDMETHOD ~= "auto" and (" [foldmethod=" .. FOLDMETHOD .. "]") or " [foldmethod=" .. (vim.wo[flood_window.window_id].foldmethod or "?") .. "]"),
             flood_render_real, function()
                 pcall(flood_window.close, flood_window)
                 phase_on_done()

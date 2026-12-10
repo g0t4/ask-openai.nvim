@@ -79,8 +79,15 @@ function AgentWindow.new()
     if client then vim.lsp.buf_attach_client(instance.buffer_number, client.id) end
 
     -- * folding options
-    vim.opt_local.foldmethod = "expr"
-    vim.opt_local.foldexpr = "v:lua.MyAgentWindowFolding()"
+    -- FYI manual (NOT expr): foldmethod=expr re-evaluates foldexpr for EVERY
+    -- buffer line on EVERY nvim_buf_set_lines (measured in wip/perf/). And due
+    -- to the buffer()-per-call bug (see WindowController), the expr fn read an
+    -- EMPTY folds list every time => folds never rendered while still paying
+    -- the per-write eval cost. We already compute the exact fold ranges
+    -- ourselves (LinesBuilder fold marks -> BufferController.folds), so manual
+    -- + reapply-from-that-list-after-each-replace is equivalent and cheaper.
+    -- See .agents/todos/investigate-nvim-harness-streaming-text-sluggish.md
+    vim.opt_local.foldmethod = "manual"
     vim.opt_local.foldenable = true
     vim.opt_local.foldlevel = 0 -- CLOSE all folds with higher number, thus 0 == ALL (equiv to zM => foldenable + foldlevel=0)
 
