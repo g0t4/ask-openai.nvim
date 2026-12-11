@@ -1,5 +1,5 @@
 ---
-description: save a recap of the conversation so far to .agents/recaps as a single markdown file, dated up front and titled by model
+description: save a recap of the conversation so far to .agents/recaps as a single markdown file, dated up front with a short summary title
 ---
 
 Write a recap of the conversation so far to a **single markdown file** in the
@@ -7,14 +7,15 @@ Write a recap of the conversation so far to a **single markdown file** in the
 
 ## File naming
 
-- Filename: `<YYYY-MM-DD>-<model-name>.md` — the date up front, then the model name.
-  - Example: `2026-12-10-claude-sonnet-4-5.md`
-  - Use today's date and *your own* model identifier (e.g. from the system context).
-  - If a file for today + your model already exists, overwrite it with the latest recap.
+- Filename: `<YYYY-MM-DD>-<summary-words>.md` — the date up front, then a short
+  kebab-case summary of the session's topic.
+  - Example: `2026-12-10-append-only-jsonl-and-slash-compact.md`
+  - Keep the summary words terse (a few words, like a commit subject).
 
 ## File contents
 
-- Title the document (H1) with the model name, e.g. `# Recap: claude-sonnet-4-5`.
+- Title the document (H1) with a short descriptive title, e.g.
+  `# Recap: append-only JSONL trace + slash-command skills`.
 - Frontmatter is not required; the date lives in the filename.
 - Recap, densely and factually:
   1. **Goal** — what the user was ultimately trying to accomplish.
