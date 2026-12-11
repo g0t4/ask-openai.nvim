@@ -198,7 +198,6 @@ end
 
 function AgentWindow:close()
     self:_hide_token_badge()
-    self._pulse = nil
     -- close OUR window specifically (not `0`, which is whatever has focus, e.g. the input box)
     if self.window_id and vim.api.nvim_win_is_valid(self.window_id) then
         pcall(vim.api.nvim_win_close, self.window_id, true)
@@ -209,8 +208,14 @@ end
 function AgentWindow:open()
     FloatWindow.open(self)
     -- TODO any issues with buffer()?
-    -- * restore the token badge if we have a count from a prior session
-    if self._last_token_count then
+    -- * resume the turn indicators: if the agent is still running (window was
+    --   closed/reopened mid-turn) re-anchor the badge to the new window and
+    --   resume the pulse -- _pulse/_pulse_char_total survive close() so the
+    --   dots pick up mid-animation instead of restarting. Otherwise restore
+    --   the last status (token count) if we have one.
+    if self._agent_is_running and self._pulse then
+        self:_show_pulse_frame()
+    elseif self._last_token_count then
         self:set_token_count(self._last_token_count)
     end
     return self

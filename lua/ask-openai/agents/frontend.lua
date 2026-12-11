@@ -450,22 +450,30 @@ function AgentsFrontend.then_get_assistant_response(trace)
 end
 
 function AgentsFrontend.abort_and_close()
-    AgentsFrontend.abort_request()
-    if AgentsFrontend.chat_window ~= nil then
-        AgentsFrontend.chat_window:close()
-    end
-    if AgentsFrontend.user_input_window ~= nil then
-        AgentsFrontend.user_input_window:hide()
-    end
+    AgentsFrontend.close_agent_windows()
 end
 
 --- Close every agent window (chat + user input) with one action.
+--- Aborts any in-flight request first: closing the windows must never leave
+--- a runaway turn generating into the void (no visible UI, still burning tokens).
+--- Reentrancy-guarded because the WinClosed sync autocmd calls this too.
 function AgentsFrontend.close_agent_windows()
-    if AgentsFrontend.chat_window ~= nil then
-        AgentsFrontend.chat_window:close()
+    if AgentsFrontend._closing_agent_windows then
+        return
     end
-    if AgentsFrontend.user_input_window ~= nil then
-        AgentsFrontend.user_input_window:hide()
+    AgentsFrontend._closing_agent_windows = true
+    local ok, err = pcall(function()
+        AgentsFrontend.abort_request()
+        if AgentsFrontend.chat_window ~= nil then
+            AgentsFrontend.chat_window:close()
+        end
+        if AgentsFrontend.user_input_window ~= nil then
+            AgentsFrontend.user_input_window:hide()
+        end
+    end)
+    AgentsFrontend._closing_agent_windows = false
+    if not ok then
+        error(err)
     end
 end
 
@@ -610,10 +618,12 @@ function AgentsFrontend.ensure_chat_window_open()
     if AgentsFrontend.chat_window == nil then
         AgentsFrontend.chat_window = AgentWindow.new()
 
-        -- stop generation, if still wanna look at it w/o closing the window
+        -- * stop generation, if still wanna look at it w/o closing the window
+        --   (normal mode only; this buffer is not an insert-mode surface)
         vim.keymap.set("n", "<Esc>", AgentsFrontend.abort_request, { buffer = AgentsFrontend.chat_window.buffer_number })
 
-        -- I already use this globally to close a window (:q) ... so just add stop to it:
+        -- * F8 = stop + close every agent window (overrides the global :q F8 in dotfiles,
+        --   buffer-local maps win); same key works in the input window too
         vim.keymap.set("n", "<F8>", AgentsFrontend.abort_and_close, { buffer = AgentsFrontend.chat_window.buffer_number })
     end
 
@@ -1019,7 +1029,7 @@ function AgentsFrontend.abort_request()
 
     CurlRequest.terminate(trace.last_request)
     AgentsFrontend.cancel_in_flight_tools(trace)
-    if AgentsFrontend.chat_window._agent_is_running then
+    if AgentsFrontend.chat_window and AgentsFrontend.chat_window._agent_is_running then
         -- TODO only "cancel" if agent is running? (i.e. why call rag_cancel (etc) if agent is done (or never started)
         AgentsFrontend.chat_window:mark_agent_running(false)
     end
@@ -1248,13 +1258,19 @@ function AgentsFrontend.ensure_user_input_window_is_open(focus)
         win:set_cursor_at_end_of_last_line()
     end
 
-    -- * always (re)bind the close keymaps so they apply even on a reused input buffer
+    -- * always (re)bind the stop/close keymaps so they apply even on a reused input buffer
     local bufnr = AgentsFrontend.user_input_window.buffer_number
-    vim.keymap.set({ "i", "n" }, "<C-c>", function()
-        AgentsFrontend.close_agent_windows()
-    end, { buffer = bufnr, desc = "close all agent windows" })
+    -- * <C-c> = universal interrupt: stop the agent but KEEP the windows open so
+    --   you can inspect what happened (works from insert and normal mode)
+    vim.keymap.set({ "i", "n" }, "<C-c>", AgentsFrontend.abort_request,
+        { buffer = bufnr, desc = "stop the agent (windows stay open)" })
+    -- * <Esc> stops the agent in NORMAL mode only: from insert mode it keeps its
+    --   default job (leave insert), so the rhythm is Esc (leave insert) then
+    --   Esc again (stop). Never mapped in insert mode on purpose.
+    vim.keymap.set("n", "<Esc>", AgentsFrontend.abort_request,
+        { buffer = bufnr, desc = "stop the agent" })
     vim.keymap.set("n", "<F8>", AgentsFrontend.close_agent_windows,
-        { buffer = bufnr, desc = "close all agent windows" })
+        { buffer = bufnr, desc = "stop the agent and close all agent windows" })
 
     if no_user_window or focus then
         pcall(function()
@@ -1396,6 +1412,24 @@ function AgentsFrontend.setup()
         ask_agent_command,
         { range = true, nargs = 1, complete = prompt_parser.SlashCommandCompletion }
     )
+
+    -- * keep the chat + input window pair in sync no matter HOW one of them
+    --   closes (:q, :bd, WinClosed from elsewhere, ...): if either goes away,
+    --   close the other too (and abort any in-flight request -- see
+    --   close_agent_windows). No-op when neither agent window is open.
+    vim.api.nvim_create_autocmd("WinClosed", {
+        desc = "close the sibling AskAgent window when either half closes",
+        callback = function(args)
+            local closed_win_id = tonumber(args.match)
+            local chat_win_id = AgentsFrontend.chat_window and AgentsFrontend.chat_window.window_id
+            local input_win_id = AgentsFrontend.user_input_window and AgentsFrontend.user_input_window.window_id
+            local is_agent_window = (closed_win_id ~= nil)
+                and (closed_win_id == chat_win_id or closed_win_id == input_win_id)
+            if is_agent_window then
+                AgentsFrontend.close_agent_windows()
+            end
+        end,
+    })
 
     -- *** AskOpenAI Agent Commands ***
     vim.api.nvim_create_user_command("AskAgentRemoveLastMessage", remove_last_message, {
