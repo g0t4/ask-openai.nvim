@@ -30,18 +30,21 @@ user/tool messages precede it. Headers can wrap. There are no speed bars.
 
 Five lines follow each summary table:
 
-1. `read_tokens` — the full prompt of every request (system/developer + user +
-   tool outputs), **cached context included**. This is the context size the
-   model read, not a sum of freshly computed prefill tokens: cache block
-   boundaries and cache invalidation only change how much prefill work is
-   redone, not what was read.
+1. `total_tokens` — the running total: the **last** turn's context size
+   (full prompt including cached tokens + predicted; for llama-server that is
+   `prompt_n + cache_n`, since its `prompt_n` excludes the cache). Every turn's
+   prompt re-counts all prior context, so
+   totals are never summed across turns. Shown only here (and in the
+   experimental `total` column at the right edge of the `--all` table); never
+   in the normal table, where cached + new input already account for the
+   prompt. The `total` column has no totals-row value for the same reason.
 2. `write_tokens` — everything the model emitted (content + reasoning + tool
-   calls), i.e. the completion tokens.
-3. `total_tokens` — read + write. Shown only here (and in the experimental
-   `total` column at the right edge of the `--all` table); never in the normal
-   table, where cached + new input already account for the prompt. The `total`
-   column has no totals-row value: each turn's prompt re-counts the cached
-   context, so summing across turns is not additive spend.
+   calls), summed across all assistant messages. Output is additive, not a
+   running total.
+3. `read_tokens` — derived: the last turn's context minus all output, i.e.
+   everything in the final context the model did not write itself (system/
+   developer + user + tool outputs). Summing per-turn prompts would instead
+   count the cached context once per assistant message.
 4. `write_tokens/read_tokens` and `read_tokens/write_tokens` — each side as a
    multiple of the other.
 

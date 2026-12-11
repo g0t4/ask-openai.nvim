@@ -118,30 +118,37 @@ def dim(text: str) -> str:
 
 @dataclass(frozen=True)
 class TokenFlowStats:
-    """How a backend's tokens split between reading and writing, summed across every measured turn.
+    """How a backend's tokens split between reading and writing across every measured turn.
 
-    ``read_tokens`` is the full prompt of each request (system/developer + user +
-    tool outputs), cached context included: it is the context size the model read,
-    not a sum of freshly computed prefill tokens. Cache block boundaries and cache
-    invalidation only affect how much prefill work is redone, not what was read.
+    ``total_tokens`` is the running total: the *last* turn's context size
+    (prompt + predicted). Every turn's prompt re-counts all prior context, so
+    totals must never be summed across turns.
 
-    ``write_tokens`` is everything the model emitted (content + reasoning + tool
-    calls), i.e. the completion token counts.
+    ``write_tokens`` is additive: each assistant message's output (content +
+    reasoning + tool calls) is new, so completion tokens sum cleanly.
+
+    ``read_tokens`` is derived: the last turn's context minus all output — i.e.
+    everything in the final context the model did not write itself (system/
+    developer + user + tool outputs). Summing per-turn prompts would instead
+    count the cached context once per assistant message.
     """
 
     read_tokens: int
     write_tokens: int
-
-    @property
-    def total_tokens(self) -> int:
-        return self.read_tokens + self.write_tokens
+    total_tokens: int
 
 
 def collect_token_flow_stats(entries: list[TimingEntry]) -> TokenFlowStats:
-    """Sum the prompt (read) and predicted (write) tokens across all entries."""
+    """Total from the last turn's context; write sums across turns; read is derived."""
+    last = entries[-1].timings
+    # context_tokens is the backend-aware full prompt (llama-server prompt_n excludes
+    # cache_n, vLLM/SGLang prompt_tokens include it) plus the turn's output
+    total = last.context_tokens
+    write = sum(entry.timings.predicted_tokens for entry in entries)
     return TokenFlowStats(
-        read_tokens=sum(entry.timings.prompt_tokens for entry in entries),
-        write_tokens=sum(entry.timings.predicted_tokens for entry in entries),
+        read_tokens=total - write,
+        write_tokens=write,
+        total_tokens=total,
     )
 
 
@@ -340,7 +347,7 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
             dim('#') + str(message_number),
         ]
         if show_total_tokens_column:
-            message_row.append(_count(stats.prompt_tokens + stats.predicted_tokens))
+            message_row.append(_count(stats.context_tokens))
         table.add_row(*message_row)
 
         # running totals

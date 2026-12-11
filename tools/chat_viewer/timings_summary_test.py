@@ -147,14 +147,22 @@ def plain(lines):
     return [strip_markup(line) for line in lines]
 
 
-def test_token_flow_counts_cached_tokens_as_read():
+def test_token_flow_uses_last_turn_context_minus_all_output():
     stats = collect_token_flow_stats([
         vllm_entry(1, prompt_tokens=1000, predicted_tokens=100, cached_tokens=800, tool_calls=[]),
         vllm_entry(2, prompt_tokens=1300, predicted_tokens=200, cached_tokens=1100, tool_calls=[]),
     ])
-    assert stats.read_tokens == 2300    # cached context was still read, so it counts
-    assert stats.write_tokens == 300
-    assert stats.total_tokens == 2600
+    # total is a running total: the last turn's context, never a cross-turn sum
+    assert stats.total_tokens == 1500   # last turn: prompt 1,300 + predicted 200
+    assert stats.write_tokens == 300    # output is additive, not a running total
+    assert stats.read_tokens == 1200    # 1,500 - 300: everything the model did not write
+
+
+def test_single_turn_token_flow_matches_its_own_prompt_and_output():
+    stats = collect_token_flow_stats([
+        vllm_entry(1, prompt_tokens=1000, predicted_tokens=100, cached_tokens=800, tool_calls=[]),
+    ])
+    assert (stats.read_tokens, stats.write_tokens, stats.total_tokens) == (1000, 100, 1100)
 
 
 def test_token_flow_lines_render_aligned_shares_and_ratios():
@@ -204,3 +212,24 @@ def test_total_tokens_column_has_no_totals_row_value():
     table = build_timings_summary(entries, 'vllm', expanded=True)
     cells = [list(column._cells) for column in table.columns]
     assert [strip_markup(x) for x in cells[-1]] == ['1,300', '2,400', '']  # totals row blank
+
+
+def test_llama_server_total_counts_cached_prompt_tokens():
+    # llama-server prompt_n excludes cache_n, so the full context needs both
+    entry = TimingEntry(1, parse_timings_from_message(
+        {'role': 'assistant', 'timings': {'prompt_n': 340, 'predicted_n': 140, 'cache_n': 124287}}))
+    table = build_timings_summary([entry], 'llama-server', expanded=True)
+    cells = [list(column._cells) for column in table.columns]
+    assert strip_markup(cells[-1][0]) == '124,767'   # 124,287 + 340 + 140
+
+
+def test_token_flow_llama_server_total_uses_full_last_prompt():
+    stats = collect_token_flow_stats([
+        TimingEntry(1, parse_timings_from_message(
+            {'role': 'assistant', 'timings': {'prompt_n': 100, 'predicted_n': 50, 'cache_n': 900}})),
+        TimingEntry(3, parse_timings_from_message(
+            {'role': 'assistant', 'timings': {'prompt_n': 200, 'predicted_n': 75, 'cache_n': 1000}})),
+    ])
+    assert stats.total_tokens == 1275   # last turn: 1,000 cached + 200 new + 75 out
+    assert stats.write_tokens == 125
+    assert stats.read_tokens == 1150
