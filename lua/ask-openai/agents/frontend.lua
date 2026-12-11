@@ -434,7 +434,6 @@ function AgentsFrontend.then_get_assistant_response(trace)
     AgentsFrontend.current_turn_start_line_base0 = AgentsFrontend.chat_window:buffer():get_line_count()
 
     AgentsFrontend.chat_window:mark_agent_running(true)
-    AgentsFrontend.chat_window:ensure_spinner_running("agenting...")
 
     -- * make the dedicated input box available so the user can type while the agent works.
     AgentsFrontend.ensure_user_input_window_is_open() -- TODO how about one surface to opn all the windows together? same with close?
@@ -611,13 +610,6 @@ function AgentsFrontend.ensure_chat_window_open()
     if AgentsFrontend.chat_window == nil then
         AgentsFrontend.chat_window = AgentWindow.new()
 
-        -- * lookup model name (to show in title)
-        local config_model = config.get_agents_model()
-        local base_url = config.get_base_url(config_model)
-        config.get_endpoint_model_info(base_url, function(endpoint_model_info)
-            AgentsFrontend.chat_window:update_model_name(endpoint_model_info.actual_model_abbreviation or "")
-        end)
-
         -- stop generation, if still wanna look at it w/o closing the window
         vim.keymap.set("n", "<Esc>", AgentsFrontend.abort_request, { buffer = AgentsFrontend.chat_window.buffer_number })
 
@@ -699,25 +691,15 @@ local function update_ui_chat_viewer(trace)
         AgentsFrontend.redraw_queued_messages()
         -- TODO add integration test with faked model responses and make sure queued messages show after updates from model
 
-        -- * update window title with model name and token count
+        -- * update the token count badge
         local last_message = request.curl_accum
         -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better)
         if last_message and last_message.metadata.done then
             local metadata = last_message.metadata
-            local footers = {}
-            if metadata.backend then
-                table.insert(footers, metadata.backend)
-            end
-            if metadata.model then
-                table.insert(footers, metadata.model)
-            end
             local total_token_count = response_stats.total_tokens(metadata)
             if total_token_count then
                 AgentsFrontend.chat_window:set_token_count(total_token_count)
             end
-            local footer = table.concat(footers, " | ")
-            AgentsFrontend.chat_window._footer = footer
-            AgentsFrontend.chat_window:rebuild_title()
         end
     end)
 end
@@ -817,7 +799,6 @@ function AgentsFrontend.on_curl_exited_successfully()
             if #accumulated_message.tool_calls == 0 then
                 reached_final_message = true
                 AgentsFrontend.chat_window:mark_agent_running(false)
-                AgentsFrontend.chat_window:stop_spinner("Agent Finished")
                 if trace.pending_compaction then
                     compact_trace(trace, accumulated_message)
                 end
@@ -1030,7 +1011,6 @@ function AgentsFrontend.abort_request()
     if AgentsFrontend.chat_window._agent_is_running then
         -- TODO only "cancel" if agent is running? (i.e. why call rag_cancel (etc) if agent is done (or never started)
         AgentsFrontend.chat_window:mark_agent_running(false)
-        AgentsFrontend.chat_window:stop_spinner("Aborted") -- FYI don't mark aborted if not running
     end
     if AgentsFrontend.rag_cancel then
         AgentsFrontend.rag_cancel()
@@ -1089,7 +1069,6 @@ function AgentsFrontend.interrupt_agent()
         AgentsFrontend.cancel_in_flight_tools(trace)
     end
     AgentsFrontend.chat_window:mark_agent_running(false)
-    AgentsFrontend.chat_window:stop_spinner("Interrupted")
     if AgentsFrontend.rag_cancel then
         AgentsFrontend.rag_cancel()
     end

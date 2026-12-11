@@ -80,7 +80,6 @@ function M.run_simulation(opts)
     local window = AgentWindow.new()
     window:buffer():clear()
     window:mark_agent_running(true)
-    window:ensure_spinner_running("SIMULATED LONG TRACE")
     window:open()
 
     local accumulated = {}  -- @type string[]
@@ -123,15 +122,14 @@ function M.run_simulation(opts)
         end
 
         local elapsed_s = ((vim.uv.hrtime() / 1e6) - started_at_ms) / 1000
-        window._footer = string.format("lines: %d/%d | elapsed: %.1fs", written_line_count, total_lines, elapsed_s)
-        window:rebuild_title()
+        window._sim_status = string.format("lines: %d/%d | elapsed: %.1fs", written_line_count, total_lines, elapsed_s)
 
         if written_line_count >= total_lines then
             timer:stop()
             timer:close()
             window:mark_agent_running(false)
             window._sim_complete = true
-            window:stop_spinner(string.format("SIMULATION DONE - %d lines in %.1fs", written_line_count, elapsed_s))
+            window._sim_status = string.format("SIMULATION DONE - %d lines in %.1fs", written_line_count, elapsed_s)
         end
     end))
 
@@ -141,7 +139,7 @@ function M.run_simulation(opts)
         timer:close()
         window:mark_agent_running(false)
         window._sim_complete = true
-        window:stop_spinner(string.format("SIMULATION STOPPED - %d lines", written_line_count))
+        window._sim_status = string.format("SIMULATION STOPPED - %d lines", written_line_count)
     end, { buffer = window.buffer_number })
 
     return window

@@ -5,15 +5,8 @@ local TokenBadge = require("ask-openai.agents.viewer.token_badge")
 local layout = require("ask-openai.agents.viewer.layout")
 local log = require("devtools.logs.logger"):universal()
 
---- Unicode spinner frames for smooth animation.
-local SPINNER_FRAMES = { '⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏' }
-
 ---@class AgentWindow : FloatWindow
 ---@field window_id number
----@field _model_name string
----@field _spinner_handle? table -- vim.loop.timer_t handle
----@field _spinner_idx number
----@field _base_title string
 ---@field _agent_is_running boolean
 ---@field _token_badge? TokenBadge
 ---@field _last_token_count? integer
@@ -31,12 +24,12 @@ AgentWindow.__index = AgentWindow -- technically not needed for singleton but do
 ---@param opts FloatWindowOptions
 ---@return vim.api.keyset.win_config
 function AgentWindow.window_config(opts)
-    -- content height. The invisible border still reserves the top/bottom rows so the
-    -- spinner title + footer keep rendering, but no box is drawn. We extend one row
-    -- taller than the old shared-border math so the chat's last content line lands on
-    -- the input box's (invisible) top border row - closing the one-line gap that
-    -- appeared once both borders became invisible. The two windows sit flush and are
-    -- told apart purely by background color (chat blends into the editor bg).
+    -- content height. The invisible border still reserves the top/bottom rows so no
+    -- box is drawn, but we extend one row taller than the old shared-border math so
+    -- the chat's last content line lands on the input box's (invisible) top border
+    -- row - closing the one-line gap that appeared once both borders became
+    -- invisible. The two windows sit flush and are told apart purely by background
+    -- color (chat blends into the editor bg).
     local win_height = math.max(1, layout.editor_height() - layout.input_height())
     local win_width = vim.o.columns
     return {
@@ -68,7 +61,6 @@ function AgentWindow.new()
     -- rather than opening centered via FloatWindow and re-parenting after.
     -- FYI only ever one AgentWindow, hence using it as a singleton here when subclassing it from FloatWindow
     local instance = FloatWindow.new(AgentWindow, opts)
-    instance._model_name = nil
 
     -- * buffer local keymaps
     vim.keymap.set('n', '<leader>c', function() instance:clear() end,
@@ -97,11 +89,6 @@ function AgentWindow.new()
     return instance
 end
 
-function AgentWindow:update_model_name(model_name)
-    self._model_name = model_name
-    self:rebuild_title()
-end
-
 --- Display the live token count as a badge pinned to the top-right corner of the
 --- chat window. The badge follows the viewport (not a buffer line), so it stays
 --- visible regardless of scrolling.
@@ -127,89 +114,6 @@ function AgentWindow:_hide_token_badge()
     end
 end
 
-function AgentWindow:rebuild_title()
-    -- * rebuild title
-    local parts = {}
-    if self._spinner_frame then
-        table.insert(parts, self._spinner_frame)
-    end
-    if self._model_name then
-        table.insert(parts, self._model_name)
-    end
-    if self._base_title then
-        table.insert(parts, self._base_title)
-    end
-    local title = table.concat(parts, " - ")
-    self:set_title(title)
-
-    -- * rebuild footer (currently one part only)
-    local footer_parts = {}
-    if self._spinner_frame then
-        table.insert(footer_parts, self._spinner_frame)
-    end
-    if self._footer then
-        table.insert(footer_parts, self._footer)
-    end
-    local footer = table.concat(footer_parts, " - ")
-    self:set_footer(footer)
-end
-
----@param base_title? string -- optional static text to display alongside the spinner
-function AgentWindow:ensure_spinner_running(base_title)
-    if not self.window_id or not vim.api.nvim_win_is_valid(self.window_id) then
-        return
-    end
-
-    if base_title then
-        self._base_title = base_title
-    end
-
-    if not self._spinner_handle then
-        self._spinner_idx = 1
-
-        -- * timer fires every 100ms for smooth animation
-        local handle = vim.loop.new_timer()
-        handle:start(0, 100, function()
-            if not self._agent_is_running then
-                -- stop when agent is done
-                -- or never start if agent isn't running
-                self:stop_spinner()
-                return
-            end
-
-            -- Must schedule into normal event loop since nvim_win_is_valid can't be called in fast events
-            vim.schedule(function()
-                if not vim.api.nvim_win_is_valid(self.window_id) then
-                    handle:stop()
-                    return
-                end
-
-                self._spinner_idx = (self._spinner_idx % #SPINNER_FRAMES) + 1
-                self._spinner_frame = SPINNER_FRAMES[self._spinner_idx]
-
-                self:rebuild_title()
-            end)
-        end)
-
-        self._spinner_handle = handle
-    end
-end
-
---- Stop the spinner animation and optionally set a final static title.
----@param final_title? string -- optional title to set after stopping the spinner
-function AgentWindow:stop_spinner(final_title)
-    if self._spinner_handle then
-        self._spinner_handle:stop()
-        self._spinner_handle:close()
-        self._spinner_handle = nil
-    end
-
-    self._spinner_frame = nil
-    self._base_title = final_title or self._base_title
-    self:mark_agent_running(false) -- FYI consider cart/horse... mark agent running might be how I want to stop the spinner, instead of stop spinner => mark agent running (false)...
-    self:rebuild_title()
-end
-
 ---@type ExplainError
 function AgentWindow:explain_error(text)
     local lines = LinesBuilder:new()
@@ -231,8 +135,6 @@ function AgentWindow:clear()
 end
 
 function AgentWindow:close()
-    -- stop the spinner animation before closing
-    self:stop_spinner()
     self:_hide_token_badge()
     -- close OUR window specifically (not `0`, which is whatever has focus, e.g. the input box)
     if self.window_id and vim.api.nvim_win_is_valid(self.window_id) then
@@ -244,7 +146,6 @@ end
 function AgentWindow:open()
     FloatWindow.open(self)
     -- TODO any issues with buffer()?
-    self:ensure_spinner_running() -- it will stop itself
     -- * restore the token badge if we have a count from a prior session
     if self._last_token_count then
         self:set_token_count(self._last_token_count)

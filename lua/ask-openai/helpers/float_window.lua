@@ -206,20 +206,4 @@ function FloatWindow:set_title(title)
     end)
 end
 
---- Only set footer (w/o changing title)
----@param footer string
-function FloatWindow:set_footer(footer)
-    vim.schedule(function()
-        local win_is_valid = self.window_id and vim.api.nvim_win_is_valid(self.window_id)
-        if not footer or not win_is_valid then
-            log:warn("Cannot set footer", { win_id = self.window_id, footer = footer, })
-            return
-        end
-        local config = {}
-        config.footer = " " .. footer .. " "
-        config.footer_pos = "center"
-        vim.api.nvim_win_set_config(self.window_id, config)
-    end)
-end
-
 return FloatWindow

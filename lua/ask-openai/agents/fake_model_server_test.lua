@@ -431,25 +431,17 @@ local function create_mock_chat_window()
         buffer_number = bufnr,
         buffer = buffer,
         _agent_is_running = false,
-        _footer = nil,
         mark_agent_running = function(self, value)
             self._agent_is_running = value
         end,
-        stop_spinner = function(self, final_title)
-            self._agent_is_running = false
-            self._footer = final_title
-        end,
-        ensure_spinner_running = function() end,
         explain_error = function() end,
         clear = function()
             buffer:clear()
         end,
         close = function() end,
         open = function() end,
-        rebuild_title = function() end,
         resize = function() end,
         set_token_count = function() end,
-        update_model_name = function() end,
         append_styled_lines = function(self, lines)
             buffer:append_styled_lines(lines)
         end,
