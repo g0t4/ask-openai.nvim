@@ -245,29 +245,6 @@ function BufferController0Indexed:replace_with_styled_lines_after(start_line_inc
             )
         end
 
-        -- * re-apply manual folds from our logical ranges
-        -- foldmethod=manual means nvim does NOT recompute folds itself, and the
-        -- set_lines above mangles the physical folds (they can leave unpredictable
-        -- residue, measured: adjacent re-folds bleeding into neighboring lines).
-        -- So: clear ALL folds first (zE, like a user), then re-apply our exact
-        -- ranges (self.folds, built from LinesBuilder fold marks) on a clean slate.
-        -- FYI `zf` via linewise-visual, NOT the `:fold` command: `:N,Nfold`
-        -- silently does nothing for single-line ranges (measured), while
-        -- `{s}GV{e}Gzf` handles single-line AND multi-line folds.
-        -- Only done for windows using manual folding (other BufferController
-        -- consumers may use expr/none; folding here would be pointless).
-        local fold_win_id = self:get_window_id()
-        if fold_win_id and vim.wo[fold_win_id].foldmethod == "manual" and #self.folds > 0 then
-            vim.api.nvim_win_call(fold_win_id, function()
-                -- keepjumps: don't pollute the jump list with fold-cmd cursor moves
-                vim.cmd("silent! keepjumps normal! zE")
-                for _, fold in ipairs(self.folds) do
-                    vim.cmd(string.format("silent! keepjumps normal! %dGV%dGzf",
-                        fold.start_line_base1, fold.end_line_base1))
-                end
-            end)
-        end
-
         -- -- -- * add extmarks for <br> to virtually split line
         -- -- TODO do overhead testing of this plus surrounding redo logic on every token
         -- --   TODO if overhead is too steep, consider buffering tokens until every Nth token, OR maybe per line?
