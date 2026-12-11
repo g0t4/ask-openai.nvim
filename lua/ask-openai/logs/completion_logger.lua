@@ -5,6 +5,20 @@ local ansi = require("devtools.ansi")
 
 local M = {}
 
+--- Per-trace-file bookkeeping for append-only writes.
+---
+--- The trace file is rebuilt from scratch on every completion (the request body carries the
+--- whole conversation history), but the disk file only needs NEW records appended:
+--- `processed_sources` tracks the exact tables already committed to disk, and
+--- `logged_completion_metadata` tracks completions already logged (see partition_new_records).
+---
+---@class TraceAppendState
+---@field processed_sources table<table, boolean> -- `_source` references already committed to disk (append-only cursor)
+---@field logged_completion_metadata table<table, boolean> -- metadata tables of appended completion records; the assistant message republishing a completion on the next request shares this table (TxChatMessage:from_assistant_accumulated_message), so it is not appended again
+
+---@type table<string, TraceAppendState> -- keyed by trace file path
+local trace_append_states = {}
+
 ---@param request CurlRequest
 ---@param frontend StreamingFrontend
 ---@return string save_dir
@@ -46,7 +60,8 @@ end
 local function build_chat_trace_records(request, frontend, accumulated_completion)
     -- TODO! 2026-11-29 add turn start/end records
     -- TODO! 2026-11-29 add record w/ type=request_body per turn (see what I did in build_raw_trace_records for ideas
-    -- TODO look into append instead of replace full file (especially once we have multi-turn where I don't currently track turns and would have to recompute that every time?
+    -- FYI append instead of replace full file is implemented: save_records diffs against the
+    -- per-trace TraceAppendState and appends only records not yet on disk
 
     local messages_snapshot = tables.shallow_copy(request.body.messages or {})
     table.insert(messages_snapshot, accumulated_completion)
@@ -58,6 +73,9 @@ local function build_chat_trace_records(request, frontend, accumulated_completio
         table.insert(records, {
             type = "tools",
             tools = vim.deepcopy(tools),
+            -- FYI the tool definitions table is stable across a trace's requests (AgentTrace.params),
+            -- so this record is appended exactly once
+            _source = tools,
         })
     end
     for _, message in ipairs(messages_snapshot) do
@@ -71,6 +89,10 @@ local function build_chat_trace_records(request, frontend, accumulated_completio
             type = "message",
             message = message_clone,
             metadata = { response = message_metadata },
+            -- FYI the original table (request-body message, or the accumulated completion as the
+            -- snapshot's last element) is the append-only cursor key: reference identity survives
+            -- into later requests, so already-logged records are skipped instead of re-appended
+            _source = message,
         })
     end
     return records
@@ -93,6 +115,7 @@ local function build_raw_trace_records(request, frontend, accumulated_completion
             content = request.body and request.body.prompt,
             -- log request parameters under metadata.request
             metadata = { request = request_metadata },
+            _source = request,
         },
         {
             type = "raw_completion",
@@ -100,8 +123,62 @@ local function build_raw_trace_records(request, frontend, accumulated_completion
             -- accumulated_completion is the "response"
             -- hence metadata.response
             metadata = { response = accumulated_completion.metadata },
+            _source = accumulated_completion,
         },
     }
+end
+
+--- Shallow copy of a record with internal `_`-prefixed fields (append-cursor bookkeeping) removed
+---@param record table
+---@return table
+local function public_record(record)
+    local public = {}
+    for key, value in pairs(record) do
+        local is_internal_field = type(key) == "string" and key:sub(1, 1) == "_"
+        if not is_internal_field then
+            public[key] = value
+        end
+    end
+    return public
+end
+
+--- Split built records into the ones not yet on disk vs the ones already appended.
+---
+--- Every record carries `_source`: the exact table it was derived from (request-body message,
+--- accumulated completion, tool definitions table, or request). Reference identity is the cursor:
+--- trace.messages only grows within a trace, so the new records are always a suffix of the
+--- rebuilt record list. A record is skipped when either:
+--- * its `_source` was already committed to disk (repeated saves for the same request, or
+---   messages from earlier turns), or
+--- * it's an assistant message republishing an already-logged completion: the frontend adds the
+---   completion to trace.messages as a message whose `.metadata` IS the completion's metadata
+---   table (TxChatMessage:from_assistant_accumulated_message), so each response appears exactly
+---   once in the trace instead of once as the completion and again as a sent message.
+---
+---@param records table[]
+---@param state TraceAppendState
+---@return table[] records_to_append
+---@return table[] new_sources -- sources covered by records_to_append; commit them after a successful write
+local function partition_new_records(records, state)
+    ---@type table[]
+    local records_to_append = {}
+    ---@type table[]
+    local new_sources = {}
+    for _, record in ipairs(records) do
+        local source = record._source
+        local is_already_committed = source ~= nil and state.processed_sources[source] == true
+        local is_republished_completion = source ~= nil
+            and source.metadata ~= nil
+            and state.logged_completion_metadata[source.metadata] == true
+        local is_new_record = not is_already_committed and not is_republished_completion
+        if is_new_record then
+            table.insert(records_to_append, record)
+            if source ~= nil then
+                table.insert(new_sources, source)
+            end
+        end
+    end
+    return records_to_append, new_sources
 end
 
 ---@param request CurlRequest
@@ -113,15 +190,42 @@ local function save_records(request, frontend, records)
     vim.fn.mkdir(save_dir, "p")
     local path = save_dir .. "/" .. trace_id .. "-trace.jsonl"
 
-    local vars = { request = request, frontend = frontend, records = records, path = path }
+    local state = trace_append_states[path]
+    if state == nil then
+        state = { processed_sources = {}, logged_completion_metadata = {} }
+        trace_append_states[path] = state
+    end
+
+    local records_to_append, new_sources = partition_new_records(records, state)
+    local appended_count = #records_to_append
+    if appended_count == 0 then
+        -- FYI SSEs arriving after "done" re-trigger log_sse_to_request for the same request:
+        -- every record is already on disk, so there's nothing new to append
+        log:info("save_records: nothing new to append", { path = path, total_records = #records })
+        return
+    end
+
+    local vars = { request = request, frontend = frontend, records = records, appended = appended_count, path = path }
     log:info("save_records", vars)
 
-    local file = io.open(path, "w")
+    -- * append-only: open in append mode and add just the new records; the file is never rewritten
+    local file = io.open(path, "a")
     if file then
-        for _, record in ipairs(records) do
-            file:write(encode_record(record) .. "\n")
+        for _, record in ipairs(records_to_append) do
+            file:write(encode_record(public_record(record)) .. "\n")
         end
         file:close()
+        -- FYI commit the cursor only after the records made it to disk,
+        -- so a failed write retries on the next save instead of losing records
+        for _, source in ipairs(new_sources) do
+            state.processed_sources[source] = true
+            local source_metadata = source.metadata
+            if source_metadata ~= nil then
+                state.logged_completion_metadata[source_metadata] = true
+            end
+        end
+    else
+        log:error("save_records: failed to open trace file for appending: " .. path)
     end
 end
 
