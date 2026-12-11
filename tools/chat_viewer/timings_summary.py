@@ -183,6 +183,8 @@ def build_token_flow_lines(stats: TokenFlowStats) -> list[str]:
         flow_row('total_tokens', total),
         f'{"write_tokens/read_tokens":<26}{_ratio_cell(ratio(write, read))}',
         f'{"read_tokens/write_tokens":<26}{_ratio_cell(ratio(read, write))}',
+        dim('⚠ read_tokens is derived: backends report output per turn but not unique new input, '
+            'so read = last turn\'s context − all output; /compact (context pruning) is not yet accounted for'),
     ]
 
 # in/out column-group hues: soft pastels that resonate with the role palette in

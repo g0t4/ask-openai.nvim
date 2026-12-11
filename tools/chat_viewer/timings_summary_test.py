@@ -176,6 +176,8 @@ def test_token_flow_lines_render_aligned_shares_and_ratios():
         'total_tokens  15,900 (100%)',
         'write_tokens/read_tokens  0.53×',
         'read_tokens/write_tokens  1.89×',
+        "⚠ read_tokens is derived: backends report output per turn but not unique new input, "
+        "so read = last turn's context − all output; /compact (context pruning) is not yet accounted for",
     ]
 
 
@@ -190,6 +192,8 @@ def test_token_flow_lines_handle_zero_totals():
         'total_tokens       0',
         'write_tokens/read_tokens  —',
         'read_tokens/write_tokens  —',
+        "⚠ read_tokens is derived: backends report output per turn but not unique new input, "
+        "so read = last turn's context − all output; /compact (context pruning) is not yet accounted for",
     ]
 
 

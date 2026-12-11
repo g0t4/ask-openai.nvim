@@ -48,6 +48,10 @@ Five lines follow each summary table:
 4. `write_tokens/read_tokens` and `read_tokens/write_tokens` — each side as a
    multiple of the other.
 
+A warning line follows: the backends report output per turn but not unique new
+input tokens per turn, so `read_tokens` is derived from the last turn's
+context, and `/compact`-style context pruning is not yet accounted for.
+
 Shares are percentages of the total. The reasoning / tool calls / content output
 breakdown is deliberately not repeated here: the reasoning/final split is already
 visible in the `--all` table's columns and the totals row.

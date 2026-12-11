@@ -1736,7 +1736,9 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
         _console.print(build_timings_summary(entries, backend, expanded=args.show_all))
         from tools.chat_viewer.timings_summary import build_token_flow_lines, collect_token_flow_stats
         for line in build_token_flow_lines(collect_token_flow_stats(entries)):
-            _console.print(line)
+            # highlight=False: the lines carry explicit colors, and rich's default
+            # highlighter otherwise styles "/compact" as a file path (magenta)
+            _console.print(line, highlight=False)
         _console.print()
     # Consider optional TTFT, queue time, and mean ITL columns in a future view.
     # vLLM's overall output rate includes prefill and is intentionally omitted.
