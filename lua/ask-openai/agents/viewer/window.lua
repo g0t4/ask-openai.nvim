@@ -2,6 +2,7 @@ local LinesBuilder = require("ask-openai.agents.viewer.lines_builder")
 local HLGroups = require("ask-openai.hlgroups")
 local FloatWindow = require("ask-openai.helpers.float_window")
 local TokenBadge = require("ask-openai.agents.viewer.token_badge")
+local PulseDots = require("ask-openai.agents.viewer.pulse_dots")
 local layout = require("ask-openai.agents.viewer.layout")
 local log = require("devtools.logs.logger"):universal()
 
@@ -12,6 +13,8 @@ local log = require("devtools.logs.logger"):universal()
 ---@field _last_token_count? integer
 ---@field _last_model_name? string
 ---@field _last_backend? string
+---@field _pulse? PulseDots -- bouncing dots shown while the agent is running
+---@field _pulse_char_total? integer -- cumulative streamed chars this turn (for delta tracking)
 local AgentWindow = {}
 setmetatable(AgentWindow, { __index = FloatWindow })
 AgentWindow.__index = AgentWindow -- technically not needed for singleton but doesn't hurt
@@ -91,6 +94,21 @@ function AgentWindow.new()
     return instance
 end
 
+--- Get the token badge, creating it (or re-anchoring it) as needed.
+---@return TokenBadge? -- nil when the window is gone
+function AgentWindow:_ensure_token_badge()
+    if not self.window_id or not vim.api.nvim_win_is_valid(self.window_id) then
+        return nil
+    end
+    if not self._token_badge or self._token_badge.anchor_win_id ~= self.window_id then
+        if self._token_badge then
+            self._token_badge:hide()
+        end
+        self._token_badge = TokenBadge:new(self.window_id)
+    end
+    return self._token_badge
+end
+
 --- Display the live status (model, backend, token count) as a badge pinned to
 --- the top-right corner of the chat window. The badge follows the viewport (not
 --- a buffer line), so it stays visible regardless of scrolling.
@@ -98,19 +116,50 @@ end
 ---@param model_name? string
 ---@param backend? string
 function AgentWindow:set_token_count(total_tokens, model_name, backend)
-    if not self.window_id or not vim.api.nvim_win_is_valid(self.window_id) then
-        return
-    end
     self._last_token_count = total_tokens
     if model_name then self._last_model_name = model_name end
     if backend then self._last_backend = backend end
-    if not self._token_badge or self._token_badge.anchor_win_id ~= self.window_id then
-        if self._token_badge then
-            self._token_badge:hide()
-        end
-        self._token_badge = TokenBadge:new(self.window_id)
+    local badge = self:_ensure_token_badge()
+    if badge then
+        badge:show_token_count(total_tokens, self._last_model_name, self._last_backend)
     end
-    self._token_badge:show_token_count(total_tokens, self._last_model_name, self._last_backend)
+end
+
+--- Re-render the badge with the last known status (model/backend/token count).
+--- Used when a pulse ends and the status should come back.
+function AgentWindow:_restore_status_badge()
+    if self._last_token_count then
+        self:set_token_count(self._last_token_count)
+    else
+        self:_hide_token_badge()
+    end
+end
+
+--- Show the current pulse frame in the badge (creating the badge if needed).
+function AgentWindow:_show_pulse_frame()
+    local badge = self:_ensure_token_badge()
+    if badge and self._pulse then
+        badge:show(self._pulse:render())
+    end
+end
+
+--- Feed the pulse the cumulative streamed-char total for this turn. The window
+--- diffs against what it has already seen, so callers can pass the running
+--- total (e.g. content + reasoning length of the accumulated message). Chars
+--- are a model-independent rate signal, unlike tokens.
+---@param streamed_char_total integer
+function AgentWindow:pulse_chars(streamed_char_total)
+    if not self._pulse then
+        return
+    end
+    local new_chars = streamed_char_total - (self._pulse_char_total or 0)
+    self._pulse_char_total = streamed_char_total
+    if new_chars <= 0 then
+        return
+    end
+    if self._pulse:note_units(new_chars) then
+        self:_show_pulse_frame()
+    end
 end
 
 --- Hide the token badge (e.g. on window close).
@@ -142,6 +191,7 @@ end
 
 function AgentWindow:close()
     self:_hide_token_badge()
+    self._pulse = nil
     -- close OUR window specifically (not `0`, which is whatever has focus, e.g. the input box)
     if self.window_id and vim.api.nvim_win_is_valid(self.window_id) then
         pcall(vim.api.nvim_win_close, self.window_id, true)
@@ -159,8 +209,23 @@ function AgentWindow:open()
     return self
 end
 
+--- Track whether the agent is running. While running, the badge shows the
+--- bouncing-dots pulse (driven by arriving chars); when it stops, the badge
+--- reverts to the last status (or hides if there was never one).
+---@param value boolean
 function AgentWindow:mark_agent_running(value)
     self._agent_is_running = value
+    if value then
+        -- * start a new pulse: show the first frame immediately so "running"
+        --   is visible even before the first char arrives
+        self._pulse = PulseDots:new()
+        self._pulse_char_total = 0
+        self:_show_pulse_frame()
+    else
+        self._pulse = nil
+        self._pulse_char_total = nil
+        self:_restore_status_badge()
+    end
 end
 
 return AgentWindow

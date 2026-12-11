@@ -442,6 +442,7 @@ local function create_mock_chat_window()
         open = function() end,
         resize = function() end,
         set_token_count = function() end,
+        pulse_chars = function() end,
         append_styled_lines = function(self, lines)
             buffer:append_styled_lines(lines)
         end,

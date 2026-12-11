@@ -691,6 +691,17 @@ local function update_ui_chat_viewer(trace)
         AgentsFrontend.redraw_queued_messages()
         -- TODO add integration test with faked model responses and make sure queued messages show after updates from model
 
+        -- * pulse the running indicator with the cumulative streamed chars this turn
+        --   (content + reasoning + tool-call arguments; chars are a model-independent rate)
+        if accumulated_message then
+            local streamed_chars = #(accumulated_message.content or "") + #(accumulated_message.reasoning_content or "")
+            for _, tool_call in ipairs(accumulated_message.tool_calls or {}) do
+                local func = tool_call["function"]
+                streamed_chars = streamed_chars + #((func and func.arguments) or "")
+            end
+            AgentsFrontend.chat_window:pulse_chars(streamed_chars)
+        end
+
         -- * update the token count badge
         local last_message = request.curl_accum
         -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better)
