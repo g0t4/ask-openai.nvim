@@ -83,7 +83,8 @@ end
 ---@param total_tokens integer
 ---@param model_name? string
 ---@param backend? string
-function TokenBadge:show_token_count(total_tokens, model_name, backend)
+---@param suffix? string -- optional extra appended after the status (e.g. an animated pulse frame)
+function TokenBadge:show_token_count(total_tokens, model_name, backend, suffix)
     local parts = {}
     if model_name and model_name ~= "" then
         parts[#parts + 1] = model_name
@@ -92,6 +93,9 @@ function TokenBadge:show_token_count(total_tokens, model_name, backend)
         parts[#parts + 1] = backend
     end
     parts[#parts + 1] = "tokens: " .. comma_separate(total_tokens)
+    if suffix and suffix ~= "" then
+        parts[#parts + 1] = suffix
+    end
     self:show(table.concat(parts, " · "))
 end
 

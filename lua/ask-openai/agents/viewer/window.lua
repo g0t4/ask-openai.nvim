@@ -136,10 +136,17 @@ function AgentWindow:_restore_status_badge()
 end
 
 --- Show the current pulse frame in the badge (creating the badge if needed).
+--- When a prior-turn status exists, keep it visible alongside the dots: the
+--- count can't be any fresher mid-turn (usage only arrives on the done chunk),
+--- and it is the at-a-glance signal for context size. Dots alone on first turn.
 function AgentWindow:_show_pulse_frame()
     local badge = self:_ensure_token_badge()
     if badge and self._pulse then
-        badge:show(self._pulse:render())
+        if self._last_token_count then
+            badge:show_token_count(self._last_token_count, self._last_model_name, self._last_backend, self._pulse:render())
+        else
+            badge:show(self._pulse:render())
+        end
     end
 end
 
