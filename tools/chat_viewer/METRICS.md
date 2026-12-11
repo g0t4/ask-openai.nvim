@@ -50,7 +50,10 @@ Five lines follow each summary table:
 
 A warning line follows: the backends report output per turn but not unique new
 input tokens per turn, so `read_tokens` is derived from the last turn's
-context, and `/compact`-style context pruning is not yet accounted for.
+context. The stats assume an **append-only history** — they do not apply to
+traces whose messages were removed (e.g. `/compact`); traces are append-only
+logs (one snapshot per model turn), so mid-trace removals cannot occur, and a
+compaction shows up only as a later trace starting smaller.
 
 Shares are percentages of the total. The reasoning / tool calls / content output
 breakdown is deliberately not repeated here: the reasoning/final split is already
