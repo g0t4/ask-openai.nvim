@@ -3,12 +3,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .output_split import (
-    OutputTokenSplit,
     ratio,
-    split_output_tokens,
-    sum_output_splits,
-    sum_unique_input_tokens,
-    tool_call_tokens_for_message,
 )
 
 import rich
@@ -122,35 +117,31 @@ def dim(text: str) -> str:
 
 
 @dataclass(frozen=True)
-class OutputSplitStats:
-    """Where a trace's tokens went, across every measured turn of one backend."""
+class TokenFlowStats:
+    """How a backend's tokens split between reading and writing, summed across every measured turn.
 
-    unique_input_tokens: int | None
-    output_tokens: int | None
-    split: OutputTokenSplit
+    ``read_tokens`` is the full prompt of each request (system/developer + user +
+    tool outputs), cached context included: it is the context size the model read,
+    not a sum of freshly computed prefill tokens. Cache block boundaries and cache
+    invalidation only affect how much prefill work is redone, not what was read.
+
+    ``write_tokens`` is everything the model emitted (content + reasoning + tool
+    calls), i.e. the completion token counts.
+    """
+
+    read_tokens: int
+    write_tokens: int
 
     @property
-    def output_to_unique_input(self) -> float | None:
-        return ratio(self.output_tokens, self.unique_input_tokens)
+    def total_tokens(self) -> int:
+        return self.read_tokens + self.write_tokens
 
 
-def collect_output_split_stats(entries: list[TimingEntry]) -> OutputSplitStats:
-    """Total unique input tokens and the output split across all entries."""
-    unique_input = sum_unique_input_tokens(
-        [entry.timings.uncached_prompt_tokens for entry in entries])
-    splits = [
-        split_output_tokens(
-            predicted_tokens=entry.timings.predicted_tokens,
-            reasoning_tokens=entry.timings.reasoning_tokens,
-            tool_call_tokens=tool_call_tokens_for_message(entry.message),
-        )
-        for entry in entries
-    ]
-    split = sum_output_splits(splits)
-    return OutputSplitStats(
-        unique_input_tokens=unique_input,
-        output_tokens=split.predicted_tokens,
-        split=split,
+def collect_token_flow_stats(entries: list[TimingEntry]) -> TokenFlowStats:
+    """Sum the prompt (read) and predicted (write) tokens across all entries."""
+    return TokenFlowStats(
+        read_tokens=sum(entry.timings.prompt_tokens for entry in entries),
+        write_tokens=sum(entry.timings.predicted_tokens for entry in entries),
     )
 
 
@@ -162,56 +153,30 @@ def _ratio_cell(value: float | None, *, estimated: bool = False) -> str:
     return f'{approx}{value:.2f}×'
 
 
-def _share_cell(value: int | None, total: int | None, *, estimated: bool = False) -> str:
-    """Render a bucket total plus its percentage of the reported output."""
-    if value is None:
-        return '—'
-    approx = dim('≈') if estimated else ''
-    if not total:
-        return f'{approx}{_count(value)}'
-    return f'{approx}{_count(value)} ({value / total * 100:.0f}% of out)'
+def build_token_flow_lines(stats: TokenFlowStats) -> list[str]:
+    """Lines shown under the timings table: read vs write vs total, and their ratios.
 
-
-def build_output_split_lines(stats: OutputSplitStats) -> list[str]:
-    """Lines shown under the timings table: output vs unique input, and the split.
-
-    "Unique input" is the prompt the model had to process this turn (prompt
-    tokens minus cached tokens), which is the honest counterpart to output
-    tokens: cached context was read but not paid for twice.
+    Shares are percentages of total (read + write); the ratio lines express each
+    side as a multiple of the other. The output breakdown (reasoning vs tool calls
+    vs content) is intentionally not repeated here: the reasoning/final split is
+    already visible in the table's columns (``--all``) and the totals row.
     """
-    in_total = stats.unique_input_tokens
-    out_total = stats.output_tokens
-    split = stats.split
+    read = stats.read_tokens
+    write = stats.write_tokens
+    total = stats.total_tokens
 
-    out_ratio = stats.output_to_unique_input
-    ratio_percent = '' if out_ratio is None else f' ({out_ratio * 100:.0f}% of unique in)'
-    first_line = (
-        f'{in_cell("unique in")} {in_cell(_count(in_total))}'
-        f'  {dim("·")}  {out_cell("out")} {out_cell(_count(out_total))}'
-        f'  {dim("·")}  {dim("out : unique in")} '
-        f'{out_cell(_ratio_cell(out_ratio))}{dim(ratio_percent)}'
-    )
+    def flow_row(label: str, value: int, cell=lambda text: text) -> str:
+        share = '' if not total else dim(f' ({value / total * 100:>3.0f}%)')
+        count_text = f'{_count(value):>6}'
+        return f'{label:<14}{cell(count_text)}{share}'
 
-    lines = [first_line]
-
-    if split.predicted_tokens is None:
-        return lines
-
-    # Tool-call tokens are always a text heuristic; reasoning and content are reported.
-    buckets = (
-        ('reasoning', split.reasoning_tokens, False),
-        ('tool calls', split.tool_call_tokens, True),
-        ('content', split.content_tokens, False),
-    )
-    lines.append(f'{dim("out split:")} ' + dim(' · ').join(
-        f'{name} {_share_cell(value, split.predicted_tokens, estimated=estimated)}'
-        for name, value, estimated in buckets
-    ))
-    lines.append(f'{dim("out ÷ unique in:")} ' + dim(' · ').join(
-        f'{name} {_ratio_cell(ratio(value, in_total), estimated=estimated)}'
-        for name, value, estimated in buckets
-    ))
-    return lines
+    return [
+        flow_row('read_tokens', read, in_cell),
+        flow_row('write_tokens', write, out_cell),
+        flow_row('total_tokens', total),
+        f'{"write_tokens/read_tokens":<26}{_ratio_cell(ratio(write, read))}',
+        f'{"read_tokens/write_tokens":<26}{_ratio_cell(ratio(read, write))}',
+    ]
 
 # in/out column-group hues: soft pastels that resonate with the role palette in
 # theme.py (periwinkle blue = system/developer, rose pink = tool).
@@ -262,6 +227,9 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
     show_out_split_columns = expanded and backend != 'llama-server'
     show_draft_column = expanded and any([e.timings.draft_tokens is not None for e in entries])
     show_mean_accept_len_column = expanded and any([e.timings.mean_acceptance_length is not None for e in entries])
+    # experimental: total context size (prompt + predicted) per turn, to judge whether
+    # showing total_tokens in the table would be helpful alongside the read/write summary below
+    show_total_tokens_column = expanded
 
     # * headers
     # in/out groups get distinct hues (blue = input, pink = output); the cells are
@@ -288,6 +256,8 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
     table.add_column('in', justify='right', header_style=HUE1)
     table.add_column('out', justify='right', header_style=HUE2)
     table.add_column('', justify='right')  # message number, no need for a header
+    if show_total_tokens_column:
+        table.add_column('total', justify='right', header_style=dim_not_bold)
 
     # * per message timing rows
     #
@@ -369,6 +339,8 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
             out_cell(_duration(output_ms)),
             dim('#') + str(message_number),
         ]
+        if show_total_tokens_column:
+            message_row.append(_count(stats.prompt_tokens + stats.predicted_tokens))
         table.add_row(*message_row)
 
         # running totals
@@ -435,6 +407,9 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
             out_cell(_total_duration(out_durations)),
             '',  # message_number
         ])
+        if show_total_tokens_column:
+            total_row.append(_count(sum(
+                entry.timings.prompt_tokens + entry.timings.predicted_tokens for entry in entries)))
 
         table.add_section()
         table.add_row(*total_row, style='bold')

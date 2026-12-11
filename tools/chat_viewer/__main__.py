@@ -1734,8 +1734,8 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
         _console.print()
         print_section_header(title, color, font_color=font_color)
         _console.print(build_timings_summary(entries, backend, expanded=args.show_all))
-        from tools.chat_viewer.timings_summary import build_output_split_lines, collect_output_split_stats
-        for line in build_output_split_lines(collect_output_split_stats(entries)):
+        from tools.chat_viewer.timings_summary import build_token_flow_lines, collect_token_flow_stats
+        for line in build_token_flow_lines(collect_token_flow_stats(entries)):
             _console.print(line)
         _console.print()
     # Consider optional TTFT, queue time, and mean ITL columns in a future view.

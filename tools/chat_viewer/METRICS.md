@@ -26,29 +26,31 @@ user/tool messages precede it. Headers can wrap. There are no speed bars.
   tolerance. This is a continuity heuristic: template changes, discarded reasoning,
   cache-block boundaries and eviction can all produce a `MISS` indication.
 
-## Output vs unique input (below the table)
+## Read vs write (below the table)
 
-Three lines follow each summary table so the spend is readable at a glance:
+Five lines follow each summary table:
 
-1. `unique in` vs `out`, plus the ratio and its percentage. **Unique input** is
-   new input (prompt tokens minus cached tokens) summed over the turns; cached
-   hits are excluded because they were produced earlier and cost nothing now.
-   Cache hit/miss bookkeeping is irrelevant to this comparison.
-2. `out split`: reasoning, tool calls and content, each with its share of the
-   reported output total.
-3. `out ÷ unique in`: each of those three buckets as a multiple of unique input.
+1. `read_tokens` — the full prompt of every request (system/developer + user +
+   tool outputs), **cached context included**. This is the context size the
+   model read, not a sum of freshly computed prefill tokens: cache block
+   boundaries and cache invalidation only change how much prefill work is
+   redone, not what was read.
+2. `write_tokens` — everything the model emitted (content + reasoning + tool
+   calls), i.e. the completion tokens.
+3. `total_tokens` — read + write. Shown only here (and in the experimental
+   `total` column at the right edge of the `--all` table); never in the normal
+   table, where cached + new input already account for the prompt.
+4. `write_tokens/read_tokens` and `read_tokens/write_tokens` — each side as a
+   multiple of the other.
 
-Only the backends report output totals and reasoning; **tool-call tokens are
-reported nowhere**, so they are estimated as `tool name + arguments` characters
-divided by 4 and marked `≈`. Content is the remainder
-(`output - reasoning - estimated tool calls`, floored at zero), which keeps the
-three buckets reconciling with the reported total and absorbs the estimate's
-error. A turn with no `tool_calls` field made no tool calls, so that bucket is
-zero. Reasoning stays `—` when the backend does not report it — it is never
-treated as zero, since that would move the other buckets' shares.
+Shares are percentages of the total. The reasoning / tool calls / content output
+breakdown is deliberately not repeated here: the reasoning/final split is already
+visible in the `--all` table's columns and the totals row.
 
-Implementation: `output_split.py` (and `chat_viewer_web/src/lib/output-split.ts`),
-with the arithmetic covered by `output_split_test.py` / `output-split_test.ts`.
+The previous "unique input" (new input = prompt − cached) comparison and the
+output-split lines were removed from the summary. The split arithmetic still
+lives in `output_split.py` (and `chat_viewer_web/src/lib/output-split.ts`) for
+future use; the web viewer has not been synced to the read/write summary yet.
 
 For a future optional detail view, consider **TTFT, queue time and mean ITL**.
 They are deliberately absent from the summary. vLLM's overall output rate includes

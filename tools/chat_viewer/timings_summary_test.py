@@ -3,8 +3,8 @@ from io import StringIO
 import re
 from rich.console import Console
 from tools.chat_viewer.timings import parse_timings_from_message, detect_cache_misses
-from tools.chat_viewer.timings_summary import (TimingEntry, build_output_split_lines, build_timings_summary,
-    collect_output_split_stats, _token_rate)
+from tools.chat_viewer.timings_summary import (TimingEntry, build_token_flow_lines, build_timings_summary,
+    collect_token_flow_stats, _token_rate)
 
 
 def strip_markup(text):
@@ -127,7 +127,7 @@ def test_estimated_rate_dims_the_approx_marker():
     assert '≈' not in exact_rate
 
 
-# * output split stats: where the tokens went (unique input vs output, and the output split)
+# * token flow: read (prompt) vs write (output) vs total, below the table
 
 def vllm_entry(message_number, prompt_tokens, predicted_tokens, cached_tokens=None,
                reasoning_tokens=None, tool_calls='__absent__'):
@@ -147,71 +147,49 @@ def plain(lines):
     return [strip_markup(line) for line in lines]
 
 
-def test_unique_input_excludes_cached_tokens():
-    stats = collect_output_split_stats([
+def test_token_flow_counts_cached_tokens_as_read():
+    stats = collect_token_flow_stats([
         vllm_entry(1, prompt_tokens=1000, predicted_tokens=100, cached_tokens=800, tool_calls=[]),
         vllm_entry(2, prompt_tokens=1300, predicted_tokens=200, cached_tokens=1100, tool_calls=[]),
     ])
-    assert stats.unique_input_tokens == 400      # 200 + 200, the 1,900 cached tokens do not count
-    assert stats.output_tokens == 300
-    assert stats.output_to_unique_input == pytest.approx(0.75)
+    assert stats.read_tokens == 2300    # cached context was still read, so it counts
+    assert stats.write_tokens == 300
+    assert stats.total_tokens == 2600
 
 
-def test_missing_cache_detail_blanks_unique_input_and_the_ratio():
-    stats = collect_output_split_stats([
-        vllm_entry(1, prompt_tokens=1000, predicted_tokens=100, cached_tokens=None, tool_calls=[]),
+def test_token_flow_lines_render_aligned_shares_and_ratios():
+    stats = collect_token_flow_stats([
+        vllm_entry(1, prompt_tokens=10400, predicted_tokens=5500, tool_calls=[]),
     ])
-    assert stats.unique_input_tokens is None
-    assert stats.output_tokens == 100
-    assert stats.output_to_unique_input is None
-
-
-def test_output_split_totals_and_ratios():
-    stats = collect_output_split_stats([
-        vllm_entry(1, prompt_tokens=1000, predicted_tokens=1000, cached_tokens=500,
-                   reasoning_tokens=300, tool_calls=[{'function': {'name': 'run_bash', 'arguments': 'x' * 36}}]),
-        vllm_entry(2, prompt_tokens=1000, predicted_tokens=500, cached_tokens=500,
-                   reasoning_tokens=100, tool_calls=[]),
-    ])
-    # unique in 1,000; out 1,500 = reasoning 400 + tool calls 11 (44 chars / 4) + content 1,089
-    assert stats.unique_input_tokens == 1000
-    assert stats.split.reasoning_tokens == 400
-    assert stats.split.tool_call_tokens == 11
-    assert stats.split.content_tokens == 1089
-    assert stats.output_to_unique_input == pytest.approx(1.5)
-    lines = plain(build_output_split_lines(stats))
-    assert lines[0] == 'unique in 1,000  ·  out 1,500  ·  out : unique in 1.50× (150% of unique in)'
-    assert lines[1] == 'out split: reasoning 400 (27% of out) · tool calls ≈11 (1% of out) · content 1,089 (73% of out)'
-    assert lines[2] == 'out ÷ unique in: reasoning 0.40× · tool calls ≈0.01× · content 1.09×'
-
-
-def test_split_lines_mark_unreported_reasoning_as_unknown():
-    stats = collect_output_split_stats([
-        vllm_entry(1, prompt_tokens=100, predicted_tokens=100, cached_tokens=0,
-                   reasoning_tokens=None, tool_calls=[]),
-    ])
-    lines = plain(build_output_split_lines(stats))
-    assert lines[1] == 'out split: reasoning — · tool calls ≈0 (0% of out) · content 100 (100% of out)'
-    assert lines[2] == 'out ÷ unique in: reasoning — · tool calls ≈0.00× · content 1.00×'
-
-
-def test_split_lines_count_a_missing_tool_calls_field_as_no_tool_calls():
-    stats = collect_output_split_stats([
-        vllm_entry(1, prompt_tokens=100, predicted_tokens=100, cached_tokens=0,
-                   reasoning_tokens=40, tool_calls='__absent__'),
-    ])
-    lines = plain(build_output_split_lines(stats))
+    lines = plain(build_token_flow_lines(stats))
     assert lines == [
-        'unique in 100  ·  out 100  ·  out : unique in 1.00× (100% of unique in)',
-        'out split: reasoning 40 (40% of out) · tool calls ≈0 (0% of out) · content 60 (60% of out)',
-        'out ÷ unique in: reasoning 0.40× · tool calls ≈0.00× · content 0.60×',
+        'read_tokens   10,400 ( 65%)',
+        'write_tokens   5,500 ( 35%)',
+        'total_tokens  15,900 (100%)',
+        'write_tokens/read_tokens  0.53×',
+        'read_tokens/write_tokens  1.89×',
     ]
 
 
-def test_split_lines_handle_no_output():
-    stats = collect_output_split_stats([vllm_entry(1, prompt_tokens=0, predicted_tokens=0,
-                                                   cached_tokens=0, tool_calls=[])])
-    lines = plain(build_output_split_lines(stats))
-    assert lines[0] == 'unique in 0  ·  out 0  ·  out : unique in —'
-    assert lines[1] == 'out split: reasoning — · tool calls ≈0 · content 0'
-    assert lines[2] == 'out ÷ unique in: reasoning — · tool calls — · content —'
+def test_token_flow_lines_handle_zero_totals():
+    stats = collect_token_flow_stats([
+        vllm_entry(1, prompt_tokens=0, predicted_tokens=0, tool_calls=[]),
+    ])
+    lines = plain(build_token_flow_lines(stats))
+    assert lines == [
+        'read_tokens        0',
+        'write_tokens       0',
+        'total_tokens       0',
+        'write_tokens/read_tokens  —',
+        'read_tokens/write_tokens  —',
+    ]
+
+
+def test_total_tokens_column_only_in_expanded_mode():
+    entry = vllm_entry(1, prompt_tokens=1000, predicted_tokens=300, cached_tokens=800, tool_calls=[])
+    default_table = build_timings_summary([entry], 'vllm')
+    assert 'total' not in [column.header for column in default_table.columns]
+    table = build_timings_summary([entry], 'vllm', expanded=True)
+    assert [column.header for column in table.columns][-1] == 'total'
+    cells = [list(column._cells) for column in table.columns]
+    assert strip_markup(cells[-1][0]) == '1,300'   # prompt + predicted, cached included
