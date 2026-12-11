@@ -286,11 +286,6 @@ function BufferController0Indexed:replace_with_styled_lines_after(start_line_inc
         --     end
         -- end
 
-        -- log:info("folding:")
-        -- local line_count = vim.api.nvim_buf_line_count(self.buffer_number)
-        -- for i = 0, line_count - 1 do
-        --     log:info("  line[" .. i .. "] → " .. _G.MyAgentWindowFoldingForLine(i))
-        -- end
     end)
 
     self:scroll_cursor_to_end_of_buffer()
