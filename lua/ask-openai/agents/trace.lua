@@ -4,6 +4,7 @@ local llama_server_client = require("ask-openai.backends.llama_cpp.llama_server_
 local messages = require("devtools.messages")
 local tables = require("ask-openai.helpers.tables")
 local config = require("ask-openai.config")
+local TxChatMessage = require("ask-openai.agents.messages.tx")
 
 --- see https://platform.openai.com/docs/api-reference/chat/create
 ---@class AgentTrace
@@ -14,6 +15,7 @@ local config = require("ask-openai.config")
 ---@field summary string
 ---@field already_sent boolean -- whether follow-up send for this request has been dispatched
 ---@field cancelled boolean -- true when this request was interrupted/aborted; ignore its tool results
+---@field pending_compaction boolean -- true when a /compact turn is in flight; the final response compacts the history (see compact_with_summary)
 ---@field tool_cancel_fns fun()[] -- one cooperative-cancel fn per in-flight tool call (parallel tool calling)
 local AgentTrace = {}
 
@@ -29,6 +31,7 @@ function AgentTrace:new(params, base_url)
     self.last_request = nil
     self.already_sent = false
     self.cancelled = false
+    self.pending_compaction = false
     self.tool_cancel_fns = {}
     self.start_time = os.time() -- use as identifier for grouping and writing to disk
     if not base_url then
@@ -59,6 +62,25 @@ function AgentTrace:add_message(message)
     end
     table.insert(self.messages, message)
     require("ask-openai.agents.live_trace_stream").changed(self)
+end
+
+--- Replace the conversation history with a compacted scaffold: keep the standing
+--- system/developer instructions, then a single user message carrying the summary.
+--- Called after a /compact-style turn's final response (see AgentsFrontend.compact_trace);
+--- the compaction response itself is NOT kept in messages (its content becomes the summary).
+---@param summary string -- the model's compaction summary of the prior conversation
+function AgentTrace:compact_with_summary(summary)
+    local compacted_messages = {}
+    for _, message in ipairs(self.messages) do
+        local is_standing_instructions = message.role == "system" or message.role == "developer"
+        if is_standing_instructions then
+            table.insert(compacted_messages, message)
+        end
+    end
+    local header = "[The conversation was compacted to save context: everything before this point was replaced by the summary below. Continue assisting the user from this summary.]"
+    table.insert(compacted_messages, TxChatMessage:user_context(header .. "\n\n" .. summary))
+    self.messages = compacted_messages
+    self.pending_compaction = false
 end
 
 ---@return table body

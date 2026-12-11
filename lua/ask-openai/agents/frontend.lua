@@ -21,6 +21,7 @@ local model_params = require("ask-openai.agents.models.params")
 local LinesBuilder = require("ask-openai.agents.viewer.lines_builder")
 local MessageBuilder = require("ask-openai.rewrites.message_builder")
 local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
+local skills = require("ask-openai.frontends.skills")
 local HLGroups = require("ask-openai.hlgroups")
 local formatters = require("ask-openai.agents.viewer.formatters")
 local response_stats = require("ask-openai.agents.viewer.response_stats")
@@ -132,6 +133,20 @@ local function display_tool_completion_in_chat(message)
     AgentsFrontend.chat_window:append_styled_lines(lines)
 end
 
+--- Expand skill slash commands (e.g. /compact) in a user message that is about to be sent.
+--- FYI the chat displays what the user typed ("/compact"), while the message sent to the
+--- model (and hence the trace) carries the expanded skill contents.
+--- When /compact is involved the trace is marked so the final response compacts the history.
+---@param trace AgentTrace
+---@param message TxChatMessage -- mutated: content is replaced with the expanded text
+local function expand_user_message_skills(trace, message)
+    local expanded_contents, matched_skill_names = skills.expand_skill_slash_commands(message.content)
+    if matched_skill_names["compact"] then
+        trace.pending_compaction = true
+    end
+    message.content = expanded_contents
+end
+
 --- Drain queued messages (user messages and tool completions) and send them to the model.
 --- Called when the agent finishes its current turn (final message or tool results submitted).
 ---@param trace AgentTrace
@@ -142,6 +157,9 @@ local function drain_queued_messages(trace)
     local queued = AgentsFrontend.queued_messages
     AgentsFrontend.queued_messages = {}
     for _, message in ipairs(queued) do
+        if message.role == "user" then
+            expand_user_message_skills(trace, message)
+        end
         trace:add_message(message)
     end
     AgentsFrontend.then_get_assistant_response(trace)
@@ -730,6 +748,30 @@ function AgentsFrontend.on_parsed_data_sse(sse_wrapped)
     update_ui_chat_viewer(trace)
 end
 
+--- Compact the trace after a /compact turn: replace the conversation history with a
+--- scaffolded continuation (standing system/developer instructions + the model's summary).
+--- FYI the compaction response itself stays in the chat buffer and in the JSONL trace
+--- (completion_logger records it when the completion is done); only trace.messages is replaced.
+---@param trace AgentTrace
+---@param accumulated_message AccumulatedCompletion
+local function compact_trace(trace, accumulated_message)
+    local summary = accumulated_message.content or ""
+    if summary == "" then
+        log:warn("compact_trace: compaction response was empty; scaffolding with an empty summary")
+    end
+    trace:compact_with_summary(summary)
+    log:info("compact_trace: conversation compacted", { message_count = #trace.messages })
+    notify.info("Conversation compacted; continuing with summary", { title = "AskAgent" })
+
+    -- * mark the compaction in the chat buffer; safe from update_ui_chat_viewer rewrites
+    --   because the next request re-pins current_turn_start_line_base0 past this marker
+    local lines = LinesBuilder:new()
+    lines:append_styled_lines({ "--- Conversation compacted; continuing with summary ---" }, HLGroups.SYSTEM_PROMPT)
+    if AgentsFrontend.chat_window then
+        AgentsFrontend.chat_window:buffer():append_styled_lines(lines)
+    end
+end
+
 ---@type OnCurlExitedSuccessfully
 function AgentsFrontend.on_curl_exited_successfully()
     vim.schedule(function()
@@ -776,6 +818,9 @@ function AgentsFrontend.on_curl_exited_successfully()
                 reached_final_message = true
                 AgentsFrontend.chat_window:mark_agent_running(false)
                 AgentsFrontend.chat_window:stop_spinner("Agent Finished")
+                if trace.pending_compaction then
+                    compact_trace(trace, accumulated_message)
+                end
             end
         end
         live_trace_stream.finish_request(trace, reached_final_message and "idle" or "tools")
@@ -965,6 +1010,9 @@ function AgentsFrontend.abort_request()
 
     live_trace_stream.stop(trace, "cancelled")
 
+    -- * an aborted /compact request must not fire compaction on some later unrelated response
+    trace.pending_compaction = false
+
     -- * mark THIS request cancelled so a finishing tool call won't resume the agent
     if trace.last_request then
         trace.cancelled = true
@@ -1009,6 +1057,8 @@ function AgentsFrontend.interrupt_agent()
                 for _, message in ipairs(queued_messages) do
                     if message.role == "user" then
                         display_user_message_in_chat(message.content)
+                        -- FYI display what was typed ("/compact"), send the expanded skill contents
+                        expand_user_message_skills(trace, message)
                     elseif message.role == "tool" then
                         display_tool_completion_in_chat(message)
                     end
@@ -1024,6 +1074,12 @@ function AgentsFrontend.interrupt_agent()
     -- * capture the request being interrupted BEFORE then_get_assistant_response replaces it
     local interrupted_request = trace and trace.last_request
     live_trace_stream.stop(trace, "interrupted")
+
+    -- * an interrupted /compact request must not fire compaction on some later unrelated
+    --   response; the interruption message below may set the flag again if a /compact was queued
+    if trace then
+        trace.pending_compaction = false
+    end
 
     -- * stop the agent like cancel/escape does, marking THIS request cancelled so any
     --   still-running tool call's result is ignored (future requests are unaffected)
@@ -1068,6 +1124,9 @@ function AgentsFrontend.interrupt_agent()
     end
     local contents = "I had to stop you immediately to provide additional context, please resume when you've read this: \n\n " .. table.concat(user_contents, "\n\n")
     local message = TxChatMessage:user(contents)
+    -- * a queued "/compact" rides along inside the interruption message: expand it here so the
+    --   model still sees the compaction skill (and the flag fires after this response)
+    expand_user_message_skills(trace, message)
     trace:add_message(message)
 
     -- * also add any queued tool completions (background tasks finished while agent was running)
@@ -1147,6 +1206,8 @@ function AgentsFrontend.send_follow_up_user_message(contents)
     display_user_message_in_chat(contents)
 
     local message = TxChatMessage:user(contents)
+    -- FYI the chat shows what was typed ("/compact"), the model (and trace) gets the expanded skill
+    expand_user_message_skills(trace, message)
     trace:add_message(message)
     AgentsFrontend.then_get_assistant_response(trace)
 end
