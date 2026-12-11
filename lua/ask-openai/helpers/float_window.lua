@@ -12,17 +12,28 @@ FloatWindow.__index = FloatWindow
 
 --- Find a buffer by name, or nil if not found.
 ---
+--- NOTE: scratch buffer names are stored RELATIVE to cwd but nvim_buf_get_name
+--- returns them as absolute paths (e.g. "AskAgentInput" reads back as
+--- "/cwd/AskAgentInput"), so compare by path tail, not exact string. Without
+--- this the comparison never matched and the reuse logic was dead code.
+---
 ---@param buf_name string
 ---@return integer|nil bufnr
 local function find_buffer_by_name(buf_name)
     for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
         local name = vim.api.nvim_buf_get_name(bufnr)
-        if name == buf_name then
+        local name_tail = vim.fn.fnamemodify(name, ":t")
+        local is_same_buffer_name = name == buf_name or name_tail == buf_name
+        if is_same_buffer_name then
             return bufnr
         end
     end
     return nil
 end
+
+--- Exposed so sibling components (e.g. TokenBadge) reuse buffers by name the
+--- same way FloatWindow:new does -- single source of truth for "named buffer" lookup.
+FloatWindow.find_buffer_by_name = find_buffer_by_name
 
 ---@param opts FloatWindowOptions
 ---@return vim.api.keyset.win_config

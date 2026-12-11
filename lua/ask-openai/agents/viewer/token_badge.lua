@@ -1,4 +1,9 @@
+local FloatWindow = require("ask-openai.helpers.float_window")
 local HLGroups = require("ask-openai.hlgroups")
+
+--- The badge's buffer name. Unlisted buffers are invisible to `:buffers`, so a
+--- surviving "AskAgentStatus" buffer is easy to miss while debugging E95s.
+local BADGE_BUFFER_NAME = "AskAgentStatus"
 
 --- Insert thousands separators into an integer for display (e.g. 12345 -> "12,345").
 ---@param n integer
@@ -36,8 +41,23 @@ function TokenBadge:new(anchor_win_id)
     local self = setmetatable({}, { __index = TokenBadge })
     self.anchor_win_id = anchor_win_id
     self.win_id = nil
-    self.buf = vim.api.nvim_create_buf(false, true)
-    vim.api.nvim_buf_set_name(self.buf, "AskAgentStatus")
+    -- * reuse the existing named buffer when one exists (same policy as
+    --   FloatWindow:new): the badge buffer is unlisted, so after a window close
+    --   it stays alive invisibly, and blindly set_name'ing a fresh buffer with
+    --   the same name raises E95 "Buffer with this name already exists"
+    local existing_bufnr = FloatWindow.find_buffer_by_name(BADGE_BUFFER_NAME)
+    local badge_buffer_is_reusable = existing_bufnr ~= nil and vim.api.nvim_buf_is_valid(existing_bufnr)
+    if badge_buffer_is_reusable then
+        self.buf = existing_bufnr
+    else
+        -- * LISTED (not hidden): if this buffer ever outlives the badge window
+        --   it must be visible in :buffers -- an invisible named buffer caused
+        --   confusing "where is this coming from" E95 debugging
+        local IS_LISTED_BUFFER = true
+        local IS_SCRATCH_BUFFER = true
+        self.buf = vim.api.nvim_create_buf(IS_LISTED_BUFFER, IS_SCRATCH_BUFFER)
+        vim.api.nvim_buf_set_name(self.buf, BADGE_BUFFER_NAME)
+    end
     return self
 end
 

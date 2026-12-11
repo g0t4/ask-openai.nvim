@@ -139,9 +139,10 @@ function FakeModelServer.finish_chunk(finish_reason, timings)
     return build_sse_chunk({
         delta = {},
         finish_reason = finish_reason or "stop",
-        metadata = {
-            timings = timings,
-        }
+        -- FYI build_sse_chunk reads opts.timings => sse.timings (top level);
+        -- the old metadata = { timings = ... } shape was silently dropped, so
+        -- response_metadata never saw timings and metadata.done was never set
+        timings = timings,
     })
 end
 
@@ -289,8 +290,19 @@ local function deliver_next_chunk()
     end
 
     -- * feed the SSE chunk through the frontend
+    -- FYI the real curl backend accumulates every chunk onto
+    -- request.curl_accum (Curl.on_one_data_value) BEFORE notifying the
+    -- frontend; mirror that contract here or frontend flows reading
+    -- request.curl_accum (update_ui_chat_viewer, on_curl_exited_successfully)
+    -- see nothing under the fake
+    local AccumulatedCompletion = require("ask-openai.backends.accumulated_completion")
+    local sse_wrapped = SSEWrapped.new(chunk)
+    local accum = active_request.curl_accum or AccumulatedCompletion.new()
+    active_request.curl_accum = accum
+    accum:add_sse(sse_wrapped)
+
     if active_frontend.on_parsed_data_sse then
-        active_frontend.on_parsed_data_sse(SSEWrapped.new(chunk))
+        active_frontend.on_parsed_data_sse(sse_wrapped)
     end
 
     -- * schedule the next chunk (or the completion check)
