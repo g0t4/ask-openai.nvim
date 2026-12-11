@@ -220,11 +220,11 @@ local function ask_agent_command(opts)
     local code_bufnr = vim.api.nvim_win_get_buf(code_win_id)
     --
     -- * if chat window is already open then we lookup the code_win_id/code_bufnr
-    local chat_window_is_open = vim.api.nvim_buf_get_name(code_bufnr):match("AskAgent")
+    local chat_window_is_open = vim.api.nvim_buf_get_name(code_bufnr):match("AskAgentMessages")
     if chat_window_is_open then
         code_win_id = vim.fn.win_getid(vim.fn.winnr('#'))
         code_bufnr = vim.api.nvim_win_get_buf(code_win_id)
-        local still_ask_agent_buffer = vim.api.nvim_buf_get_name(code_bufnr):match("AskAgent")
+        local still_ask_agent_buffer = vim.api.nvim_buf_get_name(code_bufnr):match("AskAgentMessages")
         if still_ask_agent_buffer then
             log:error("FYI AskAgent window is the prior window too, selections and auto semantic_grep won't work in this case... you probably have this b/c you opened AI window first nd submited initial prompt there, fix this later if you care... or if you ran :AskAgent command within the AI tooling (i.e. to start a new trace) then there won't be a fix b/c there's no auto rag context in that case, nor selection to pass along")
         end

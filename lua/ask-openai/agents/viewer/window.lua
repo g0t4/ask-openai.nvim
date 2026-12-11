@@ -60,7 +60,7 @@ function AgentWindow.new()
     local opts = {
         -- TODO!!! test nvim performance in terms of lag with extmarks with and without markdown filetype, use and old trace to quantify... agent should do this
         -- filetype = "markdown",
-        buffer_name = 'AskAgent',
+        buffer_name = 'AskAgentMessages',
     }
 
     -- NOTE: pass `AgentWindow` as the receiver so the instance inherits from this class
