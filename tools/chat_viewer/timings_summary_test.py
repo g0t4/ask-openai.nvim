@@ -178,7 +178,8 @@ def test_token_flow_lines_render_aligned_shares_and_ratios():
         'read_tokens/write_tokens  1.89×',
         "⚠ read_tokens is derived: backends report output per turn but not unique new input, "
         "so read = last turn's context − all output; assumes an append-only history "
-        "(invalid for traces whose messages were removed, e.g. /compact)",
+        "(invalid for traces whose messages were removed, e.g. /compact); "
+        "** assumes preserve-thinking",
     ]
 
 
@@ -195,7 +196,8 @@ def test_token_flow_lines_handle_zero_totals():
         'read_tokens/write_tokens  —',
         "⚠ read_tokens is derived: backends report output per turn but not unique new input, "
         "so read = last turn's context − all output; assumes an append-only history "
-        "(invalid for traces whose messages were removed, e.g. /compact)",
+        "(invalid for traces whose messages were removed, e.g. /compact); "
+        "** assumes preserve-thinking",
     ]
 
 

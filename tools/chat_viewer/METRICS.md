@@ -55,6 +55,11 @@ traces whose messages were removed (e.g. `/compact`); traces are append-only
 logs (one snapshot per model turn), so mid-trace removals cannot occur, and a
 compaction shows up only as a later trace starting smaller.
 
+They also assume **preserve-thinking** is on: the derivation subtracts all
+completion tokens from the context, but if reasoning is not resent in history
+those tokens were written without ever occupying context, distorting read
+low. Verify once request params are logged as trace metadata.
+
 Shares are percentages of the total. The reasoning / tool calls / content output
 breakdown is deliberately not repeated here: the reasoning/final split is already
 visible in the `--all` table's columns and the totals row.
