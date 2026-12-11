@@ -37,6 +37,7 @@ function TokenBadge:new(anchor_win_id)
     self.anchor_win_id = anchor_win_id
     self.win_id = nil
     self.buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_name(self.buf, "AskAgentStatus")
     return self
 end
 
