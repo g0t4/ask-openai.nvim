@@ -22,6 +22,7 @@ local LinesBuilder = require("ask-openai.agents.viewer.lines_builder")
 local MessageBuilder = require("ask-openai.rewrites.message_builder")
 local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
 local skills = require("ask-openai.frontends.skills")
+local recaps = require("ask-openai.frontends.recaps")
 local HLGroups = require("ask-openai.hlgroups")
 local formatters = require("ask-openai.agents.viewer.formatters")
 local response_stats = require("ask-openai.agents.viewer.response_stats")
@@ -137,6 +138,8 @@ end
 --- FYI the chat displays what the user typed ("/compact"), while the message sent to the
 --- model (and hence the trace) carries the expanded skill contents.
 --- When /compact is involved the trace is marked so the final response compacts the history.
+--- /resume_<recap> commands are inlined here too, so resuming a thread works
+--- mid-conversation exactly like it does for the initial :AskAgent prompt.
 ---@param trace AgentTrace
 ---@param message TxChatMessage -- mutated: content is replaced with the expanded text
 local function expand_user_message_skills(trace, message)
@@ -144,6 +147,7 @@ local function expand_user_message_skills(trace, message)
     if matched_skill_names["compact"] then
         trace.pending_compaction = true
     end
+    expanded_contents = recaps.expand_resume_slash_commands(expanded_contents)
     message.content = expanded_contents
 end
 

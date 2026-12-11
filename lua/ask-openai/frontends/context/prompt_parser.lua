@@ -1,5 +1,6 @@
 local log = require("devtools.logs.logger").universal()
 local skills = require("ask-openai.frontends.skills")
+local recaps = require("ask-openai.frontends.recaps")
 local local_share = require("ask-openai.config.local_share")
 local models = require("ask-openai.config.models")
 
@@ -146,6 +147,15 @@ function M.SlashCommandCompletion(arglead, cmdline, cursorpos)
             table.insert(result, cmd)
         end
     end
+
+    -- * add recap resume commands (/resume_<name>, repo .agents/recaps) --
+    --   tab completion IS the recap picker (no separate picker UI)
+    for _, recap_name in ipairs(recaps.list_recap_names()) do
+        local cmd = recaps.RESUME_PREFIX .. recap_name
+        if cmd:find('^' .. escaped) then
+            table.insert(result, cmd)
+        end
+    end
     return result
 end
 
@@ -198,6 +208,10 @@ function M.render(prompt)
 
     -- * inject skills first
     local rendered_prompt = skills.expand_skill_slash_commands(prompt)
+
+    -- * inline /resume_<recap> commands (repo .agents/recaps) -- same rails as
+    --   skills: command stripped, recap contents appended, user text preserved
+    rendered_prompt = recaps.expand_resume_slash_commands(rendered_prompt)
 
     -- * apply replacement slash commands (e.g., /cwd)
     rendered_prompt = apply_replacement_slash_commands(rendered_prompt)
