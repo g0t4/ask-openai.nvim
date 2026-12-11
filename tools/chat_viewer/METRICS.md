@@ -39,7 +39,9 @@ Five lines follow each summary table:
    calls), i.e. the completion tokens.
 3. `total_tokens` — read + write. Shown only here (and in the experimental
    `total` column at the right edge of the `--all` table); never in the normal
-   table, where cached + new input already account for the prompt.
+   table, where cached + new input already account for the prompt. The `total`
+   column has no totals-row value: each turn's prompt re-counts the cached
+   context, so summing across turns is not additive spend.
 4. `write_tokens/read_tokens` and `read_tokens/write_tokens` — each side as a
    multiple of the other.
 

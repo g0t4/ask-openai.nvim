@@ -408,8 +408,10 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
             '',  # message_number
         ])
         if show_total_tokens_column:
-            total_row.append(_count(sum(
-                entry.timings.prompt_tokens + entry.timings.predicted_tokens for entry in entries)))
+            # no totals for total_tokens: each turn's prompt re-counts the cached
+            # context, so summing across turns inflates it by roughly n assistant
+            # messages (it is per-turn context size, not additive spend)
+            total_row.append('')
 
         table.add_section()
         table.add_row(*total_row, style='bold')

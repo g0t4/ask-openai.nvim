@@ -193,3 +193,14 @@ def test_total_tokens_column_only_in_expanded_mode():
     assert [column.header for column in table.columns][-1] == 'total'
     cells = [list(column._cells) for column in table.columns]
     assert strip_markup(cells[-1][0]) == '1,300'   # prompt + predicted, cached included
+
+
+def test_total_tokens_column_has_no_totals_row_value():
+    # summing total across turns would re-count the cached context each pass
+    entries = [
+        vllm_entry(1, prompt_tokens=1000, predicted_tokens=300, cached_tokens=800, tool_calls=[]),
+        vllm_entry(3, prompt_tokens=2000, predicted_tokens=400, cached_tokens=1000, tool_calls=[]),
+    ]
+    table = build_timings_summary(entries, 'vllm', expanded=True)
+    cells = [list(column._cells) for column in table.columns]
+    assert [strip_markup(x) for x in cells[-1]] == ['1,300', '2,400', '']  # totals row blank
