@@ -149,39 +149,6 @@ function M.SlashCommandCompletion(arglead, cmdline, cursorpos)
     return result
 end
 
----@param prompt string
----@param command string
----@return boolean, string
-local function strip_slash_command_from_prompt(prompt, command)
-    -- The original implementation removed only a single occurrence of a command
-    -- (start, end, or middle) which caused failures when the same slash command
-    -- appeared multiple times in the prompt. To support duplicate commands we
-    -- repeatedly apply the removal patterns until the prompt stabilises.
-    local final_prompt = prompt
-    while true do
-        local start_of_iteration_prompt = final_prompt
-        -- Remove command at the start (optional leading whitespace, mandatory
-        -- trailing whitespace to separate from following text).
-        final_prompt = final_prompt:gsub("^%s*" .. command .. "%s+", "")
-        -- Remove command at the end (preceded by whitespace, optional trailing
-        -- whitespace before end of string).
-        final_prompt = final_prompt:gsub("%s+" .. command .. "%s*$", "")
-        -- Remove command surrounded by whitespace on both sides, preserving a
-        -- single space where the command was.
-        final_prompt = final_prompt:gsub("(%s+)" .. command .. "%s+", "%1")
-        if final_prompt == start_of_iteration_prompt then
-            break
-        end
-    end
-    local any_removed = final_prompt ~= prompt
-    if any_removed then
-        log:trace("original prompt: `" .. prompt .. "`")
-        log:trace("         detect: `" .. command .. "`")
-        log:trace("     new prompt: `" .. final_prompt .. "`")
-    end
-    return any_removed, final_prompt
-end
-
 --- Applies all registered replacement slash commands to the prompt.
 ---@param prompt string
 ---@return string modified_prompt
@@ -230,21 +197,7 @@ function M.render(prompt)
     prompt = prompt or ""
 
     -- * inject skills first
-    local skill_contents = {}
-    local rendered_prompt = prompt
-    for _, skill_name in pairs(skills.get_skill_slash_commands()) do
-        local cmd = "/" .. skill_name
-        found, rendered_prompt = strip_slash_command_from_prompt(rendered_prompt, cmd)
-        if found then
-            local content = skills.load_skill(skill_name)
-            if content then
-                table.insert(skill_contents, content)
-            end
-        end
-    end
-    if #skill_contents > 0 then
-        rendered_prompt = rendered_prompt .. "\n" .. table.concat(skill_contents, "\n")
-    end
+    local rendered_prompt = skills.expand_skill_slash_commands(prompt)
 
     -- * apply replacement slash commands (e.g., /cwd)
     rendered_prompt = apply_replacement_slash_commands(rendered_prompt)
@@ -271,7 +224,7 @@ function M.render(prompt)
     -- * detect static commands
     for _, command in pairs(M.slash_commands) do
         local found
-        found, rendered_prompt = strip_slash_command_from_prompt(rendered_prompt, command)
+        found, rendered_prompt = skills.strip_slash_command(rendered_prompt, command)
         local field = M.slash_command_to_field[command]
         -- log:info("field", field)
         if field then

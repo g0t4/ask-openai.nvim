@@ -3,6 +3,83 @@ local files = require("ask-openai.helpers.files")
 
 local M = {}
 
+--- Remove a slash command from text, wherever it appears (start, end, middle, or the
+--- entire text). Repeatedly applies the removal patterns until the text stabilises so
+--- duplicate commands all get removed.
+---
+--- FYI fixed the lone-command case here (a command with no surrounding whitespace,
+--- e.g. the whole prompt being "/compact"): the original patterns all required
+--- whitespace adjacent to the command, so a lone command never matched and the skill
+--- was never injected.
+---@param text string
+---@param command string -- the command to remove, e.g. "/my_skill"
+---@return boolean any_removed -- whether the command was found (and removed)
+---@return string cleaned_text
+function M.strip_slash_command(text, command)
+    local escaped_command = vim.pesc(command)
+    local cleaned_text = text
+    while true do
+        local start_of_iteration_text = cleaned_text
+        -- Remove command at the start (optional leading whitespace, mandatory
+        -- trailing whitespace to separate from following text).
+        cleaned_text = cleaned_text:gsub("^%s*" .. escaped_command .. "%s+", "")
+        -- Remove command at the end (preceded by whitespace, optional trailing
+        -- whitespace before end of string).
+        cleaned_text = cleaned_text:gsub("%s+" .. escaped_command .. "%s*$", "")
+        -- Remove command surrounded by whitespace on both sides, preserving a
+        -- single space where the command was.
+        cleaned_text = cleaned_text:gsub("(%s+)" .. escaped_command .. "%s+", "%1")
+        -- Remove a command that is the entire text (no surrounding whitespace to strip).
+        cleaned_text = cleaned_text:gsub("^%s*" .. escaped_command .. "%s*$", "")
+        if cleaned_text == start_of_iteration_text then
+            break
+        end
+    end
+    local any_removed = cleaned_text ~= text
+    if any_removed then
+        log:trace("original text: `" .. text .. "`")
+        log:trace("         detect: `" .. command .. "`")
+        log:trace("     new text: `" .. cleaned_text .. "`")
+    end
+    return any_removed, cleaned_text
+end
+
+--- Replace skill slash commands in text with their skill contents.
+--- Commands are stripped from the text and the skill contents are appended at the end.
+--- Used for follow-up agent messages (e.g. "/compact"), mirroring prompt_parser.render's
+--- skill injection for the initial prompt.
+---@param text string
+---@return string expanded_text
+---@return table<string, boolean> matched_skill_names -- set of matched skill names (no leading "/")
+function M.expand_skill_slash_commands(text)
+    local skill_contents = {}
+    ---@type table<string, boolean>
+    local matched_skill_names = {}
+    local expanded_text = text
+    for _, skill_name in ipairs(M.get_skill_slash_commands()) do
+        local command = "/" .. skill_name
+        local is_found, remaining_text = M.strip_slash_command(expanded_text, command)
+        if is_found then
+            expanded_text = remaining_text
+            matched_skill_names[skill_name] = true
+            local skill_content = M.load_skill(skill_name)
+            if skill_content then
+                table.insert(skill_contents, skill_content)
+            end
+        end
+    end
+    if #skill_contents > 0 then
+        local is_remainder_blank = vim.trim(expanded_text) == ""
+        if is_remainder_blank then
+            -- FYI no leading newline when the command was the entire text (e.g. lone "/compact")
+            expanded_text = table.concat(skill_contents, "\n")
+        else
+            expanded_text = expanded_text .. "\n" .. table.concat(skill_contents, "\n")
+        end
+    end
+    return expanded_text, matched_skill_names
+end
+
 -- Cache of skill name -> absolute path of the skill markdown file
 M._skill_paths_by_name = {}
 -- Cache of skill name -> skill md contents
