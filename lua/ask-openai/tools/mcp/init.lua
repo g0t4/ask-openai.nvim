@@ -586,20 +586,32 @@ M.ready = false
 local server_count = 0
 local initialized_count = 0
 
-local function mark_server_initialized()
-    initialized_count = initialized_count + 1
-    if initialized_count >= server_count then
-        M.ready = true
-        -- log:info('All MCP servers initialized (' .. initialized_count .. '/' .. server_count .. ')')
+---@param server_name string
+local function make_on_server_initialized(server_name)
+    return function()
+        initialized_count = initialized_count + 1
+        local tools_registered_count = vim.tbl_count(M.tools_available)
+        log:info(string.format(
+            "MCP server online: %s (%d/%d servers ready, %d tools registered so far)",
+            server_name,
+            initialized_count,
+            server_count,
+            tools_registered_count
+        ))
+        if initialized_count >= server_count then
+            M.ready = true
+            log:info(string.format("All MCP servers initialized (%d/%d)", initialized_count, server_count))
+        end
     end
 end
 
 for name, server in pairs(servers) do
     server_count = server_count + 1
+    local on_done = make_on_server_initialized(name)
     if server.transport == "stdio" then
-        start_mcp_server_stdio(name, mark_server_initialized)
+        start_mcp_server_stdio(name, on_done)
     elseif server.transport == "http" then
-        start_mcp_server_http(name, mark_server_initialized)
+        start_mcp_server_http(name, on_done)
     else
         error(string.format("unsupported transport %s for server %s", server.transport, name))
     end
