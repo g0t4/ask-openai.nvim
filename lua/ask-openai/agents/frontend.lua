@@ -1220,6 +1220,14 @@ function AgentsFrontend.ensure_user_input_window_is_open(focus)
     AgentsFrontend.ensure_chat_window_open()
 
     local no_user_window = AgentsFrontend.user_input_window == nil
+    if not no_user_window and not vim.api.nvim_buf_is_valid(AgentsFrontend.user_input_window.buffer_number) then
+        -- * buffer was wiped externally (e.g. :bwipeout / session churn): the
+        --   stale instance would make FloatWindow:open() bail on an invalid
+        --   buffer (log:error only -- chat opens, input silently never appears),
+        --   so recreate the instance from scratch instead
+        AgentsFrontend.user_input_window = nil
+        no_user_window = true
+    end
     if no_user_window then
         AgentsFrontend.user_input_window = UserInputWindow.new()
 

@@ -66,7 +66,8 @@ end
 
 --- Close the input window but keep its buffer (so typed text is preserved).
 function UserInputWindow:hide()
-    if self.window_id and vim.api.nvim_win_is_valid(self.window_id) then
+    -- _is_window_open guards against a recycled id closing some unrelated window
+    if self:_is_window_open() then
         pcall(vim.api.nvim_win_close, self.window_id, true)
     end
     self.window_id = nil

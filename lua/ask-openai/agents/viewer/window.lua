@@ -97,7 +97,7 @@ end
 --- Get the token badge, creating it (or re-anchoring it) as needed.
 ---@return TokenBadge? -- nil when the window is gone
 function AgentWindow:_ensure_token_badge()
-    if not self.window_id or not vim.api.nvim_win_is_valid(self.window_id) then
+    if not self:_is_window_open() then
         return nil
     end
     if not self._token_badge or self._token_badge.anchor_win_id ~= self.window_id then
@@ -198,8 +198,9 @@ end
 
 function AgentWindow:close()
     self:_hide_token_badge()
-    -- close OUR window specifically (not `0`, which is whatever has focus, e.g. the input box)
-    if self.window_id and vim.api.nvim_win_is_valid(self.window_id) then
+    -- close OUR window specifically (not `0`, which is whatever has focus, e.g. the input box);
+    -- _is_window_open guards against a recycled id closing some unrelated window
+    if self:_is_window_open() then
         pcall(vim.api.nvim_win_close, self.window_id, true)
     end
     self.window_id = nil

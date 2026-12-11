@@ -109,13 +109,25 @@ function FloatWindow:new(opts, initial_lines)
     return instance
 end
 
+--- Is OUR window currently open? Window ids get RECYCLED by nvim, so a stale id
+--- can pass nvim_win_is_valid while pointing at some unrelated window; confirm it
+--- still shows OUR buffer before trusting it.
+---@return boolean
+function FloatWindow:_is_window_open()
+    return self.window_id ~= nil
+        and vim.api.nvim_win_is_valid(self.window_id)
+        and vim.api.nvim_win_get_buf(self.window_id) == self.buffer_number
+end
+
 --- Open (or reopen) the window.
 --- TODO rename ensure_open?
 --- If the window is already open, does nothing.
 --- If the window was closed but buffer exists, reopens it.
 function FloatWindow:open()
-    local window_is_already_open = self.window_id and vim.api.nvim_win_is_valid(self.window_id)
-    if window_is_already_open then
+    -- NB: without _is_window_open's buffer check we would wrongly skip reopening
+    --   when a recycled id passes the validity check, and the window would
+    --   silently never appear
+    if self:_is_window_open() then
         return
     end
     -- window is not open (never open, or closed) => so, open it
@@ -164,7 +176,7 @@ end
 --- Resize the window from window_config (e.g. when the user input box grows to
 --- fit a long prompt, or the chat shrinks to make room).
 function FloatWindow:resize()
-    if not self.window_id or not vim.api.nvim_win_is_valid(self.window_id) then return end
+    if not self:_is_window_open() then return end
     local config = self.window_config(self.opts)
     -- `winhighlight` is a window option, not an nvim_win_set_config key.
     local winhighlight = config.winhighlight
@@ -178,11 +190,12 @@ end
 --- Close the float window and delete its buffer.
 --- This fully cleans up the instance so it can be recreated fresh on next open().
 function FloatWindow:close()
-    -- * close window if valid
-    if self.window_id and vim.api.nvim_win_is_valid(self.window_id) then
+    -- * close window if it is still OURS (stale/recycled ids must not close
+    --   some unrelated window); window_id is dropped either way
+    if self:_is_window_open() then
         vim.api.nvim_win_close(self.window_id, true)
-        self.window_id = nil
     end
+    self.window_id = nil
 
     -- * delete buffer if valid (prevents E95 on next open)
     if self.buffer_number and vim.api.nvim_buf_is_valid(self.buffer_number) then
@@ -194,8 +207,7 @@ end
 ---@param title string
 function FloatWindow:set_title(title)
     vim.schedule(function()
-        local win_is_valid = self.window_id and vim.api.nvim_win_is_valid(self.window_id)
-        if not title or not win_is_valid then
+        if not title or not self:_is_window_open() then
             log:warn("Cannot set title", { win_id = self.window_id, title = title, })
             return
         end
