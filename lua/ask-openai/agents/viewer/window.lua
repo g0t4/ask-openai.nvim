@@ -10,6 +10,8 @@ local log = require("devtools.logs.logger"):universal()
 ---@field _agent_is_running boolean
 ---@field _token_badge? TokenBadge
 ---@field _last_token_count? integer
+---@field _last_model_name? string
+---@field _last_backend? string
 local AgentWindow = {}
 setmetatable(AgentWindow, { __index = FloatWindow })
 AgentWindow.__index = AgentWindow -- technically not needed for singleton but doesn't hurt
@@ -89,22 +91,26 @@ function AgentWindow.new()
     return instance
 end
 
---- Display the live token count as a badge pinned to the top-right corner of the
---- chat window. The badge follows the viewport (not a buffer line), so it stays
---- visible regardless of scrolling.
+--- Display the live status (model, backend, token count) as a badge pinned to
+--- the top-right corner of the chat window. The badge follows the viewport (not
+--- a buffer line), so it stays visible regardless of scrolling.
 ---@param total_tokens integer
-function AgentWindow:set_token_count(total_tokens)
+---@param model_name? string
+---@param backend? string
+function AgentWindow:set_token_count(total_tokens, model_name, backend)
     if not self.window_id or not vim.api.nvim_win_is_valid(self.window_id) then
         return
     end
     self._last_token_count = total_tokens
+    if model_name then self._last_model_name = model_name end
+    if backend then self._last_backend = backend end
     if not self._token_badge or self._token_badge.anchor_win_id ~= self.window_id then
         if self._token_badge then
             self._token_badge:hide()
         end
         self._token_badge = TokenBadge:new(self.window_id)
     end
-    self._token_badge:show_token_count(total_tokens)
+    self._token_badge:show_token_count(total_tokens, self._last_model_name, self._last_backend)
 end
 
 --- Hide the token badge (e.g. on window close).

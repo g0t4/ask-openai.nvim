@@ -78,10 +78,21 @@ function TokenBadge:show(text)
     vim.api.nvim_set_option_value("winhighlight", "NormalFloat:" .. HLGroups.TOKEN_BADGE, { win = self.win_id })
 end
 
---- Show the token count in the top-right corner.
+--- Show the live status in the top-right corner: model name and backend (no
+--- labels, they're obvious) followed by the token count.
 ---@param total_tokens integer
-function TokenBadge:show_token_count(total_tokens)
-    self:show("tokens: " .. comma_separate(total_tokens))
+---@param model_name? string
+---@param backend? string
+function TokenBadge:show_token_count(total_tokens, model_name, backend)
+    local parts = {}
+    if model_name and model_name ~= "" then
+        parts[#parts + 1] = model_name
+    end
+    if backend and backend ~= "" then
+        parts[#parts + 1] = backend
+    end
+    parts[#parts + 1] = "tokens: " .. comma_separate(total_tokens)
+    self:show(table.concat(parts, " · "))
 end
 
 --- Close the badge window (if open).

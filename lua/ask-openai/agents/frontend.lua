@@ -698,7 +698,7 @@ local function update_ui_chat_viewer(trace)
             local metadata = last_message.metadata
             local total_token_count = response_stats.total_tokens(metadata)
             if total_token_count then
-                AgentsFrontend.chat_window:set_token_count(total_token_count)
+                AgentsFrontend.chat_window:set_token_count(total_token_count, metadata.model, metadata.backend)
             end
         end
     end)
