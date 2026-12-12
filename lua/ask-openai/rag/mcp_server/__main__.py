@@ -162,6 +162,7 @@ async def handle_semantic_grep(
         topK=top_k,
         embedTopK=embed_top_k,
         domains=domains,
+        trace_source="mcp",
     )
 
     # Execute the semantic_grep query (reuse existing function)

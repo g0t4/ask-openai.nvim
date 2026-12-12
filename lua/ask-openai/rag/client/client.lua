@@ -1,6 +1,5 @@
 local ansi = require("devtools.ansi")
 local log = require("devtools.logs.logger").universal()
-local rag_trace = require("ask-openai.rag.client.trace")
 local safely = require("ask-openai.helpers.safely")
 local values = require("ask-openai.helpers.values")
 
@@ -111,20 +110,7 @@ function NOOP() end
 ---@return integer? request_id, fun() cancel_request
 function M.semantic_grep_with_timeout(semantic_grep_request, lsp_buffer_number, callback, trace_source)
     lsp_buffer_number = lsp_buffer_number or 0
-    trace_source = trace_source or "unknown"
-    local trace = rag_trace.start(trace_source, semantic_grep_request)
-    local trace_saved = false
-
-    local function save_trace(response)
-        if trace_saved then
-            return
-        end
-        trace_saved = true
-        local _, save_error = rag_trace.save(trace, response)
-        if save_error then
-            log:error("failed to save semantic grep trace: " .. save_error)
-        end
-    end
+    semantic_grep_request.trace_source = trace_source or "unknown"
 
     ---@param message string
     -- Invokes the provided callback with a standardized error payload.
@@ -136,7 +122,6 @@ function M.semantic_grep_with_timeout(semantic_grep_request, lsp_buffer_number, 
                 error = message,
             },
         }
-        save_trace(response)
         callback(response)
     end
 
@@ -218,7 +203,6 @@ function M.semantic_grep_with_timeout(semantic_grep_request, lsp_buffer_number, 
                 rag_matches = lsp_result.matches,
             }
         }
-        save_trace(response)
         callback(response)
     end
 

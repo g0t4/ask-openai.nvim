@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import time
 from pathlib import Path
 
 import attrs
@@ -7,6 +8,7 @@ from language_server.stoppers import Stopper
 from index.storage import ChunkType, Datasets
 from inference.client import *
 from index import workspace
+from inference.client.trace import save_retrieval_trace
 
 
 @dataclass
@@ -48,10 +50,22 @@ class LSPSemanticGrepRequest:
     skipSameFile: bool = False
     topK: int = 50
     embedTopK: int | None = None
+    trace_source: str = "unknown"
     # MAKE SURE TO GIVE DEFAULT VALUES IF NOT REQUIRED
 
 
 async def semantic_grep(
+    args: LSPSemanticGrepRequest,
+    datasets: Datasets,
+    stopper: Stopper = FAKE_STOPPER,
+) -> list[LSPRankedMatch]:
+    started_ns = time.monotonic_ns()
+    matches = await _semantic_grep(args, datasets, stopper)
+    save_retrieval_trace(args, {"result": {"matches": matches}}, started_ns=started_ns)
+    return matches
+
+
+async def _semantic_grep(
     args: LSPSemanticGrepRequest,
     datasets: Datasets,
     stopper: Stopper = FAKE_STOPPER,
