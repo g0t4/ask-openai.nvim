@@ -141,10 +141,24 @@ describe("recaps", function()
 
     it("tab completion offers every repo recap as /resume_<name>", function()
         local completions = prompt_parser.SlashCommandCompletion("/resume_", "AskAgent /resume_", 17)
-        assert.are.same(
-            { "/resume_2026-12-10-window-work", "/resume_alpha", "/resume_alpha-beta" },
-            completions
-        )
+        -- FYI membership (not assert.are.same) b/c the list also carries the
+        -- bare /resume_ hint plus every skill/static command
+        for _, expected_command in ipairs({
+            recaps.RESUME_PREFIX,
+            "/resume_2026-12-10-window-work",
+            "/resume_alpha",
+            "/resume_alpha-beta",
+        }) do
+            assert.is_true(vim.tbl_contains(completions, expected_command), "missing " .. expected_command)
+        end
+    end)
+
+    -- the hint is discoverable at the top level, but the (expensive) name scan
+    -- only happens once the lead has all of "/resume_"
+    it("top level completion offers the /resume_ hint but not the recap names", function()
+        local completions = prompt_parser.SlashCommandCompletion("/", "AskAgent /", 10)
+        assert.is_true(vim.tbl_contains(completions, recaps.RESUME_PREFIX), "missing /resume_ hint")
+        assert.is_false(vim.tbl_contains(completions, "/resume_alpha"), "recap names should not be scanned here")
     end)
 
     it("tab completion filters by the typed lead", function()

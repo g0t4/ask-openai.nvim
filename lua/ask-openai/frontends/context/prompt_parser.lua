@@ -115,30 +115,29 @@ M.register_replacement_command("/ask-openai.nvim", function()
     return vim.fn.expand("~/repos/github/g0t4/ask-openai.nvim")
 end)
 
---- Completion function for slash commands used by user commands.
-
---- Whether the completion lead could still turn into a `/resume_` command.
---- True for "/", "/r", "/resume", "/resume_alpha", ... and false for "", "t",
---- "/tools", ... -- an empty lead is excluded on purpose because it also
---- matches while typing plain prompt text (no slash command at all).
+--- Whether to scan `.agents/recaps` and offer the repo's `/resume_<name>` list.
+--- Only once the lead has typed ALL of "/resume_" -- i.e. the user picked the
+--- hint (or typed the prefix) and is now choosing WHICH recap to resume.
+--- Everything shorter ("/", "/r", "/res", "") skips the scan: completion runs
+--- on EVERY keystroke and the scan is not free (it resolves the repo root and
+--- reads a directory).
 ---@param lead string
----@return boolean could_be_resume_lead
-local function could_be_resume_command_lead(lead)
-    local resume_prefix = recaps.RESUME_PREFIX
-    if #lead == 0 then
-        return false
-    end
-    local lead_is_prefix_of_resume_prefix = resume_prefix:sub(1, #lead) == lead
-    local lead_starts_with_resume_prefix = lead:sub(1, #resume_prefix) == resume_prefix
-    return lead_is_prefix_of_resume_prefix or lead_starts_with_resume_prefix
+---@return boolean should_list_recap_names
+local function lists_recap_names_for_lead(lead)
+    return lead:sub(1, #recaps.RESUME_PREFIX) == recaps.RESUME_PREFIX
 end
 
 --- Completion function for slash commands used by user commands.
 -- Returns a list of completions matching the lead entered.
 --
--- FYI recap names are only listed when the lead could still be a `/resume_`
--- command: listing them means scanning `.agents/recaps`, and completion runs
--- on EVERY keystroke, so doing it unconditionally made the command line lag.
+-- Recap resuming works as a two-step picker via plain <TAB>:
+--   1. a top-level `/` (or `/r`, `/res`, ...) offers the bare `/resume_` HINT, so
+--      resuming is discoverable even if you forget the prefix exists
+--   2. accepting that hint and tabbing again lists the repo's recap NAMES
+--      (`/resume_<name>`), which is the picker itself
+-- FYI the hint is a constant (free) while the name list scans `.agents/recaps`
+-- (expensive), so names are only listed for a full "/resume_" lead -- see
+-- lists_recap_names_for_lead above.
 ---@param arglead string The current argument lead typed by the user.
 ---@param cmdline string The full command line.
 ---@param cursorpos number The cursor position.
@@ -146,7 +145,7 @@ end
 function M.SlashCommandCompletion(arglead, cmdline, cursorpos)
     local result = {}
     local escaped = vim.pesc(arglead)
-    local is_potential_resume_lead = could_be_resume_command_lead(arglead)
+    local should_list_recap_names = lists_recap_names_for_lead(arglead)
 
     -- * static slash commands
     for _, cmd in pairs(M.slash_commands) do
@@ -171,10 +170,17 @@ function M.SlashCommandCompletion(arglead, cmdline, cursorpos)
         end
     end
 
+    -- * add the bare /resume_ hint (a constant, no directory scan) so resuming
+    --   is discoverable wherever the hint still matches the lead -- same filter
+    --   as every other command, so "/resume_alpha" doesn't offer it back
+    if recaps.RESUME_PREFIX:find('^' .. escaped) then
+        table.insert(result, recaps.RESUME_PREFIX)
+    end
+
     -- * add recap resume commands (/resume_<name>, repo .agents/recaps) --
     --   tab completion IS the recap picker (no separate picker UI)
-    --   only when the lead could be one (see function docs above)
-    if is_potential_resume_lead then
+    --   only for a full "/resume_" lead (see function docs above)
+    if should_list_recap_names then
         for _, recap_name in ipairs(recaps.list_recap_names()) do
             local cmd = recaps.RESUME_PREFIX .. recap_name
             if cmd:find('^' .. escaped) then

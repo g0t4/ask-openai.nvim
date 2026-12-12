@@ -46,17 +46,17 @@ describe("SlashCommandCompletion", function()
         end
     end)
 
-    -- FYI listing recaps scans .agents/recaps and completion runs on EVERY
-    -- keystroke, so the scan must stay gated on a plausible /resume_ lead
-    it("only lists recaps when the lead could be a /resume_ command", function()
-        local leads_that_need_recaps = { "/", "/r", "/res", "/resume", "/resume_", "/resume_alpha" }
-        for _, lead in ipairs(leads_that_need_recaps) do
+    -- FYI listing recap NAMES scans .agents/recaps and completion runs on EVERY
+    -- keystroke, so the scan stays gated on a full "/resume_" lead
+    it("only scans recap names once the lead includes all of /resume_", function()
+        local leads_that_scan_recaps = { "/resume_", "/resume_alpha" }
+        for _, lead in ipairs(leads_that_scan_recaps) do
             list_recap_names_call_count = 0
             prompt_parser.SlashCommandCompletion(lead, "AskAgent " .. lead, 10 + #lead)
             assert.are_equal(1, list_recap_names_call_count, "expected recap lookup for lead '" .. lead .. "'")
         end
 
-        local leads_that_skip_recaps = { "", "re", "/to", "/tools", "/tools " }
+        local leads_that_skip_recaps = { "", "/", "/r", "/re", "/res", "/resume", "to", "/to", "/tools", "/tools " }
         for _, lead in ipairs(leads_that_skip_recaps) do
             list_recap_names_call_count = 0
             prompt_parser.SlashCommandCompletion(lead, "AskAgent " .. lead, 10 + #lead)
@@ -64,15 +64,27 @@ describe("SlashCommandCompletion", function()
         end
     end)
 
+    -- the bare /resume_ hint costs nothing (constant string), so it doubles as
+    -- a discoverability reminder wherever it still matches the lead
+    it("offers the bare /resume_ hint at the top level", function()
+        for _, lead in ipairs({ "", "/", "/r", "/res", "/resume" }) do
+            local result = prompt_parser.SlashCommandCompletion(lead, "AskAgent " .. lead, 10 + #lead)
+            assert.is_true(vim.tbl_contains(result, recaps.RESUME_PREFIX),
+                "missing resume hint for lead '" .. lead .. "'")
+        end
+    end)
+
+    it("drops the bare hint once the lead is past /resume_", function()
+        -- "/resume_alpha" does not match the hint, so the hint is not offered
+        local result = prompt_parser.SlashCommandCompletion("/resume_alpha", "AskAgent /resume_alpha", 23)
+        assert.is_false(vim.tbl_contains(result, recaps.RESUME_PREFIX))
+        assert.is_true(vim.tbl_contains(result, recaps.RESUME_PREFIX .. "alpha"))
+    end)
+
     it("offers repo recaps as /resume_ commands for a resume lead", function()
         local completions_for_resume_lead = prompt_parser.SlashCommandCompletion("/resume_", "AskAgent /resume_", 17)
         assert.is_true(vim.tbl_contains(completions_for_resume_lead, "/resume_alpha"))
         assert.is_true(vim.tbl_contains(completions_for_resume_lead, "/resume_alpha-beta"))
-
-        -- "/r" is short enough to also match the "/review-*" skills, so assert
-        -- membership instead of the whole list
-        local completions_for_r_lead = prompt_parser.SlashCommandCompletion("/r", "AskAgent /r", 12)
-        assert.is_true(vim.tbl_contains(completions_for_r_lead, "/resume_alpha"))
     end)
 end)
 
