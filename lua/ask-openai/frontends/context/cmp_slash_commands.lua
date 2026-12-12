@@ -122,8 +122,9 @@ end
 ---
 --- Deliberately NOT mapped:
 ---   * <CR>      -- reserved for "submit the message" (buffer-local mapping in
----                  agents/frontend.lua); that mapping is menu-aware instead
----                  (see M.accept_selected_completion)
+---                  agents/frontend.lua). Accepting on <CR> is unnecessary:
+---                  <Tab> already inserts the selected command as a preview,
+---                  and a space (or <C-y>/<C-e>) closes the menu.
 ---   * <Up>/<Down> -- cursor movement in a multi-line prompt box
 ---   * <C-d>/<C-u> -- delete-word / delete-to-line-start in insert mode
 ---@param cmp table the `cmp` module
@@ -160,6 +161,8 @@ end
 
 --- Whether the cmp completion menu is currently open.
 --- False when cmp is not installed (optional dependency).
+--- Used by the menu-aware <C-c> in AskAgentInput; also the seam for making any
+--- other buffer key (<S-CR>, say) menu-aware later.
 ---@return boolean is_visible
 function M.is_completion_menu_visible()
     local cmp_ok, cmp = pcall(require, "cmp")
@@ -167,18 +170,6 @@ function M.is_completion_menu_visible()
         return false
     end
     return cmp.visible()
-end
-
---- Accept the selected completion item (menu must be open).
---- Used by the menu-aware <CR> in AskAgentInput: <Tab> to move, <CR> to pick.
----@return boolean handled -- true when a completion was accepted
-function M.accept_selected_completion()
-    local cmp_ok, cmp = pcall(require, "cmp")
-    if not cmp_ok or not cmp.visible() then
-        return false
-    end
-    cmp.confirm({ select = true })
-    return true
 end
 
 --- Close the completion menu without accepting anything.

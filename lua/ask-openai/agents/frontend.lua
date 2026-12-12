@@ -1218,15 +1218,13 @@ function AgentsFrontend.ensure_user_input_window_is_open(focus)
         })
 
         -- * submit on <CR> (insert & normal mode)
-        --   MENU AWARE: while the cmp completion menu is open <CR> accepts the
-        --   selected item instead of submitting, so a slash command / recap can
-        --   be picked with <Tab> + <CR> without touching <C-y>
+        --   NB <CR> stays "submit" even while the cmp completion menu is open:
+        --   <Tab> already inserts the selected command as a preview and a space
+        --   (or <C-y>/<C-e>) closes the menu, so accepting on <CR> was redundant
+        --   and stealing <CR> from "send my message" is the worse trade.
         vim.keymap.set({ "i", "n" }, "<CR>", function()
-            if cmp_slash_commands.accept_selected_completion() then
-                return
-            end
             AgentsFrontend.send_user_message_from_user_input_window()
-        end, { buffer = bufnr, desc = "submit the queued user message (or accept the completion menu)" })
+        end, { buffer = bufnr, desc = "submit the queued user message" })
 
         -- * Shift+Enter inserts a blank line (for multi-line messages) without submitting
         vim.keymap.set("i", "<S-CR>", function()

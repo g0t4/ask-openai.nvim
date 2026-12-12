@@ -165,7 +165,7 @@ describe("cmp slash commands completion mappings", function()
     end)
 end)
 
--- the menu-aware <CR>/<C-c> in AskAgentInput go through these two helpers
+-- the menu-aware <C-c> in AskAgentInput goes through the dismiss helper
 describe("cmp slash commands menu helpers", function()
     -- NB `package.loaded["cmp"] = false` (not nil) is how Lua signals "require
     -- failed"; nil would drop the cache and let the loader try again
@@ -178,36 +178,29 @@ describe("cmp slash commands menu helpers", function()
     it("reports nothing to do when cmp is not installed", function()
         package.loaded["cmp"] = false
         assert.is_false(cmp_slash_commands.is_completion_menu_visible())
-        assert.is_false(cmp_slash_commands.accept_selected_completion())
         assert.is_false(cmp_slash_commands.dismiss_completion_menu())
     end)
 
-    it("accepts and dismisses via the stubbed cmp module", function()
-        local confirm_call_count = 0
+    it("dismisses via the stubbed cmp module", function()
         local abort_call_count = 0
         local is_menu_visible = false
         package.loaded["cmp"] = {
             visible = function()
                 return is_menu_visible
             end,
-            confirm = function()
-                confirm_call_count = confirm_call_count + 1
-            end,
             abort = function()
                 abort_call_count = abort_call_count + 1
             end,
         }
 
-        -- menu closed: helpers do nothing and report unhandled
-        assert.is_false(cmp_slash_commands.accept_selected_completion())
+        -- menu closed: helper does nothing and reports unhandled
+        assert.is_false(cmp_slash_commands.is_completion_menu_visible())
         assert.is_false(cmp_slash_commands.dismiss_completion_menu())
-        assert.are_equal(0, confirm_call_count)
         assert.are_equal(0, abort_call_count)
 
-        -- menu open: helpers act and report handled
+        -- menu open: helper dismisses and reports handled
         is_menu_visible = true
-        assert.is_true(cmp_slash_commands.accept_selected_completion())
-        assert.are_equal(1, confirm_call_count)
+        assert.is_true(cmp_slash_commands.is_completion_menu_visible())
         assert.is_true(cmp_slash_commands.dismiss_completion_menu())
         assert.are_equal(1, abort_call_count)
     end)

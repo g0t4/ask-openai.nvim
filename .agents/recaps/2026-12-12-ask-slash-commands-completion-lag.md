@@ -147,11 +147,25 @@ the top-level menu — less clutter, and the scan stays off the early keystrokes
 
 `lua/ask-openai/agents/frontend.lua`:
 - New top-level `require("ask-openai.frontends.context.cmp_slash_commands")`.
-- `<CR>` (insert+normal, buffer-local, ~line 1220) is now menu-aware: accept the
-  selected completion when the menu is open, else submit. So `<Tab>` + `<CR>` picks.
 - `<C-c>` (insert+normal, ~line 1254) is now menu-aware: dismiss the menu first, and
   only abort the agent on the next press — an interrupted pick no longer kills a
-  running agent.
+  running agent. As a side effect `<C-c>` reverts the preview text `<Tab>` inserted,
+  i.e. it puts the line back to "before I hit tab" (cmp's `abort()` semantics).
+- **`<CR>` stays "submit", even with the menu open.** It was briefly made
+  menu-aware (accept the selection) and then reverted after the user tried it: the
+  selection is ALREADY in the line after `<Tab>` (cmp `preselect = Item` +
+  `SelectBehavior.Select` inserts the word as a preview), so accepting on `<CR>`
+  bought nothing while stealing `<CR>` from "send my message". `M.
+  accept_selected_completion()` was removed with it.
+
+**Why "just type a space" appears to select** (user observation, mechanism
+confirmed in cmp's source): `<Tab>` uses `select_next_item()` with the default
+`SelectBehavior.Select`, which inserts the candidate into the buffer immediately;
+typing a space then just closes the menu (the space itself lands in the line). It is
+NOT cmp's commit-character confirmation — our items declare no `commitCharacters`
+(`cmp/entry.lua:404` returns `{}` when unset), so space is not special. Consequence:
+a picked command is followed by a trailing space, which is harmless for slash
+commands.
 
 **Verified**
 
@@ -185,17 +199,18 @@ loader retry — and poisons the module for later tests in the same session).
 
 ## Next steps
 
-1. **Drive the menu by hand in a real session** (the one thing automation can't cover):
-   in `AskAgentInput`, `/` → menu appears → `<Tab>`/`<S-Tab>` move → `<CR>` or `<C-y>`
-   accepts → `<C-e>`/`<C-c>` dismisses → second `<Tab>` past `/resume_` lists recap
-   names → `<CR>` inserts the picked `/resume_<name>`.
-2. Optional: make `<S-CR>` menu-aware too (today it feeds a literal `<CR>` with flag
+1. Optional cleanup: the trailing space left after "select with a space" — if it ever
+   bothers anyone, the fix is `completion.get_commit_characters` or confirming on
+   space explicitly, NOT `<CR>`.
+2. Decide whether `<C-y>` is still worth keeping now that `<Tab>` + space works
+   (kept: it's the explicit, no-side-character accept).
+3. Optional: make `<S-CR>` menu-aware too (today it feeds a literal `<CR>` with flag
    `"n"`, so it inserts a newline even with the menu open — arguably fine, but
    inconsistent with `<CR>` now being menu-aware).
-3. Optional: `/` alone should pop the hint list without needing a following keystroke
+4. Optional: `/` alone should pop the hint list without needing a following keystroke
    (currently completion only fires on TextChanged after a slash). Cheap now that the
    recap scan is gated.
-4. Live sanity check of the original complaint: `/` `<TAB>` shows `/resume_`; accept it,
+5. Live sanity check of the original complaint: `/` `<TAB>` shows `/resume_`; accept it,
    `<TAB>` again shows the recap names; typing feels instant.
 2. Decide whether the empty-lead hint is desirable in every context — it also appears
    while typing plain prompt text with no slash. User said "good by me" for now, so
@@ -228,6 +243,11 @@ loader retry — and poisons the module for later tests in the same session).
   bypasses the menu-aware `<CR>` on purpose and still inserts a newline.
 - cmp's key listeners are global; buffer config decides behavior per buffer, and
   unmatched keys fall through to their normal insert-mode meaning.
+- **`<Tab>` inserts the candidate immediately** (Select behavior + `preselect = Item`),
+  it does not merely highlight — that is why "type a space to select" works and why
+  `<C-c>` (abort) visually rewinds the line.
+- Do NOT re-offer `<CR>` as the accept key in `AskAgentInput`: the user rejected it
+  (it competes with "submit the message").
 - User preferences honored here: named booleans over ambiguous inline expressions
   (`local should_list_recap_names = ...`), `snake_case`, EmmyLua annotations on the new
   helpers, commit with `--author="qwen<wes.mcclure+qwen@gmail.com>"`.
