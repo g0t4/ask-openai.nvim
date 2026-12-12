@@ -203,8 +203,10 @@ loader retry — and poisons the module for later tests in the same session).
    trailing space is harmless here because the only consumer is the model, and no
    agent is confused by "/tools ". Do not "fix" it with commit characters or an
    explicit confirm-on-space (and never with `<CR>`).
-2. Decide whether `<C-y>` is still worth keeping now that `<Tab>` + space works
-   (kept: it's the explicit, no-side-character accept).
+2. ~~decide whether `<C-y>` is worth keeping~~ — **DECIDED: keep it, it is the
+   preferred pathway.** User's own words: "`<C-y>` is my pathway to select without a
+   space". `<C-y>` = `cmp.mapping.confirm({ select = true })`, so it accepts the
+   selected item with no trailing space in the line.
 3. Optional: make `<S-CR>` menu-aware too (today it feeds a literal `<CR>` with flag
    `"n"`, so it inserts a newline even with the menu open — arguably fine, but
    inconsistent with `<CR>` now being menu-aware).
