@@ -116,7 +116,29 @@ M.register_replacement_command("/ask-openai.nvim", function()
 end)
 
 --- Completion function for slash commands used by user commands.
+
+--- Whether the completion lead could still turn into a `/resume_` command.
+--- True for "/", "/r", "/resume", "/resume_alpha", ... and false for "", "t",
+--- "/tools", ... -- an empty lead is excluded on purpose because it also
+--- matches while typing plain prompt text (no slash command at all).
+---@param lead string
+---@return boolean could_be_resume_lead
+local function could_be_resume_command_lead(lead)
+    local resume_prefix = recaps.RESUME_PREFIX
+    if #lead == 0 then
+        return false
+    end
+    local lead_is_prefix_of_resume_prefix = resume_prefix:sub(1, #lead) == lead
+    local lead_starts_with_resume_prefix = lead:sub(1, #resume_prefix) == resume_prefix
+    return lead_is_prefix_of_resume_prefix or lead_starts_with_resume_prefix
+end
+
+--- Completion function for slash commands used by user commands.
 -- Returns a list of completions matching the lead entered.
+--
+-- FYI recap names are only listed when the lead could still be a `/resume_`
+-- command: listing them means scanning `.agents/recaps`, and completion runs
+-- on EVERY keystroke, so doing it unconditionally made the command line lag.
 ---@param arglead string The current argument lead typed by the user.
 ---@param cmdline string The full command line.
 ---@param cursorpos number The cursor position.
@@ -124,6 +146,7 @@ end)
 function M.SlashCommandCompletion(arglead, cmdline, cursorpos)
     local result = {}
     local escaped = vim.pesc(arglead)
+    local is_potential_resume_lead = could_be_resume_command_lead(arglead)
 
     -- * static slash commands
     for _, cmd in pairs(M.slash_commands) do
@@ -150,10 +173,13 @@ function M.SlashCommandCompletion(arglead, cmdline, cursorpos)
 
     -- * add recap resume commands (/resume_<name>, repo .agents/recaps) --
     --   tab completion IS the recap picker (no separate picker UI)
-    for _, recap_name in ipairs(recaps.list_recap_names()) do
-        local cmd = recaps.RESUME_PREFIX .. recap_name
-        if cmd:find('^' .. escaped) then
-            table.insert(result, cmd)
+    --   only when the lead could be one (see function docs above)
+    if is_potential_resume_lead then
+        for _, recap_name in ipairs(recaps.list_recap_names()) do
+            local cmd = recaps.RESUME_PREFIX .. recap_name
+            if cmd:find('^' .. escaped) then
+                table.insert(result, cmd)
+            end
         end
     end
     return result

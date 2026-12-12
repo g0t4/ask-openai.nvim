@@ -1,18 +1,28 @@
 require('ask-openai.helpers.testing')
 local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
 local skills = require("ask-openai.frontends.skills")
+local recaps = require("ask-openai.frontends.recaps")
 local describe = require("devtools.tests.describe")
 
 describe("SlashCommandCompletion", function()
     local previous_skills
+    local previous_list_recap_names
+    local list_recap_names_call_count = 0
 
     before_each(function()
         previous_skills = skills.cached_skill_slash_commands
         skills.cached_skill_slash_commands = { "review-tests", "review.lua", "other-skill" }
+        previous_list_recap_names = recaps.list_recap_names
+        list_recap_names_call_count = 0
+        recaps.list_recap_names = function()
+            list_recap_names_call_count = list_recap_names_call_count + 1
+            return { "alpha", "alpha-beta" }
+        end
     end)
 
     after_each(function()
         skills.cached_skill_slash_commands = previous_skills
+        recaps.list_recap_names = previous_list_recap_names
     end)
 
     it("matches slash-prefixed skill names", function()
@@ -34,6 +44,35 @@ describe("SlashCommandCompletion", function()
                 assert.is_true(vim.tbl_contains(result, candidate), "missing " .. candidate)
             end
         end
+    end)
+
+    -- FYI listing recaps scans .agents/recaps and completion runs on EVERY
+    -- keystroke, so the scan must stay gated on a plausible /resume_ lead
+    it("only lists recaps when the lead could be a /resume_ command", function()
+        local leads_that_need_recaps = { "/", "/r", "/res", "/resume", "/resume_", "/resume_alpha" }
+        for _, lead in ipairs(leads_that_need_recaps) do
+            list_recap_names_call_count = 0
+            prompt_parser.SlashCommandCompletion(lead, "AskAgent " .. lead, 10 + #lead)
+            assert.are_equal(1, list_recap_names_call_count, "expected recap lookup for lead '" .. lead .. "'")
+        end
+
+        local leads_that_skip_recaps = { "", "re", "/to", "/tools", "/tools " }
+        for _, lead in ipairs(leads_that_skip_recaps) do
+            list_recap_names_call_count = 0
+            prompt_parser.SlashCommandCompletion(lead, "AskAgent " .. lead, 10 + #lead)
+            assert.are_equal(0, list_recap_names_call_count, "expected NO recap lookup for lead '" .. lead .. "'")
+        end
+    end)
+
+    it("offers repo recaps as /resume_ commands for a resume lead", function()
+        local completions_for_resume_lead = prompt_parser.SlashCommandCompletion("/resume_", "AskAgent /resume_", 17)
+        assert.is_true(vim.tbl_contains(completions_for_resume_lead, "/resume_alpha"))
+        assert.is_true(vim.tbl_contains(completions_for_resume_lead, "/resume_alpha-beta"))
+
+        -- "/r" is short enough to also match the "/review-*" skills, so assert
+        -- membership instead of the whole list
+        local completions_for_r_lead = prompt_parser.SlashCommandCompletion("/r", "AskAgent /r", 12)
+        assert.is_true(vim.tbl_contains(completions_for_r_lead, "/resume_alpha"))
     end)
 end)
 

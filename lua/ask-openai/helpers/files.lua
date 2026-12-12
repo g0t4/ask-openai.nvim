@@ -98,27 +98,67 @@ function M.list_entries(path)
     return entries
 end
 
+--- cwd -> repo_root (string) or `false` (cwd is not / has no git repo root)
+---@type table<string, string|false>
+local cached_repo_root_by_cwd = {}
+
+---@param cwd string
+---@param repo_root string|false
+function M._cache_repo_root(cwd, repo_root)
+    cached_repo_root_by_cwd[cwd] = repo_root
+    -- one-shot autocmd so `:cd` / new cwd clears stale answers (e.g. after `git init`)
+    if not M._is_repo_root_cache_autocmd_set then
+        M._is_repo_root_cache_autocmd_set = true
+        vim.api.nvim_create_autocmd("DirChanged", {
+            desc = "Clear ask-openai repo root cache when the cwd changes",
+            callback = function()
+                M.clear_repo_root_cache()
+            end,
+        })
+    end
+end
+
 --- Get the CWD's repo root directory.
 --- - failures are logged already
 --- - consumers only need to check for repo_root == nil
+---
+--- FYI cached per cwd: `git rev-parse` is a blocking subprocess and completion
+--- calls this on EVERY keystroke, so uncached it made the command line lag.
+--- The cache is keyed by cwd (so `:cd` invalidates it) and `DirChanged` clears
+--- it, which also picks up `git init` happening after the first miss.
 ---@return string|nil repo_root -- nil = cannot find repo_root, or this is not a git repo
 function M.get_repo_root()
+    local cwd = vim.fn.getcwd()
+    if cached_repo_root_by_cwd[cwd] ~= nil then
+        -- NB `false` is a cached "this cwd is not a git repo" answer
+        return cached_repo_root_by_cwd[cwd] or nil
+    end
+
     -- PRN also check?? git rev-parse --is-inside-work-tree 2>/dev/null  1>/dev/null
     local rev_parse = vim.fn.systemlist('git rev-parse --show-toplevel')
     if vim.v.shell_error ~= 0 then
         log:info("git rev-parse --show-toplevel failed with error", vim.inspect(vim.v.shell_error))
+        M._cache_repo_root(cwd, false)
         return nil
     end
     if #rev_parse == 0 then
         log:info("git rev-parse returned empty output")
+        M._cache_repo_root(cwd, false)
         return nil
     end
     local repo_root = vim.fn.trim(rev_parse[1])
     if not vim.fn.isdirectory(repo_root) then
         log:error("git rev-parse returned path that is not a directory:", vim.inspect(repo_root))
+        M._cache_repo_root(cwd, false)
         return nil
     end
+    M._cache_repo_root(cwd, repo_root)
     return repo_root, nil
+end
+
+--- Drop the cached repo roots (called on DirChanged; also handy in tests)
+function M.clear_repo_root_cache()
+    cached_repo_root_by_cwd = {}
 end
 
 return M
