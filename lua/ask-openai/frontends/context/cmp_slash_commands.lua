@@ -105,6 +105,94 @@ function slash_command_source:complete(params, callback)
     callback(items)
 end
 
+--- Number of candidates to skip when jumping a "half screen" with <C-D>/<C-U>.
+---@return integer count
+local function half_screen_count()
+    return math.max(1, math.floor((vim.o.lines - vim.o.cmdheight) / 2))
+end
+
+--- Insert-mode mappings for the completion menu in AskAgentInput.
+---
+--- FYI cmp ships NO default insert-mode keys (`cmp.config.default()` has
+--- `mapping = {}`), so without this table the menu is visible but inert: no
+--- way to move through it or accept an item. These mirror the keys already in
+--- use for cmp's cmdline completion in the user's config (<Tab>/<S-Tab> to
+--- navigate, <C-D>/<C-U> to jump) plus the native-LSP habits (<C-y> accept,
+--- <C-e> dismiss).
+---
+--- Deliberately NOT mapped:
+---   * <CR>      -- reserved for "submit the message" (buffer-local mapping in
+---                  agents/frontend.lua); that mapping is menu-aware instead
+---                  (see M.accept_selected_completion)
+---   * <Up>/<Down> -- cursor movement in a multi-line prompt box
+---   * <C-d>/<C-u> -- delete-word / delete-to-line-start in insert mode
+---@param cmp table the `cmp` module
+---@return table<string, table> mappings
+function M.completion_mappings(cmp)
+    return {
+        ["<Tab>"] = cmp.mapping.select_next_item(),
+        ["<S-Tab>"] = cmp.mapping.select_prev_item(),
+        -- <C-n>/<C-p> also open the menu when it is closed (fallback = whatever
+        -- the key does natively, i.e. insert-mode next/previous line)
+        ["<C-n>"] = cmp.mapping(function(fallback)
+            if cmp.visible() then
+                cmp.select_next_item()
+            else
+                fallback()
+            end
+        end),
+        ["<C-p>"] = cmp.mapping(function(fallback)
+            if cmp.visible() then
+                cmp.select_prev_item()
+            else
+                fallback()
+            end
+        end),
+        ["<C-y>"] = cmp.mapping.confirm({ select = true }),
+        ["<C-e>"] = cmp.mapping.abort(),
+        ["<C-D>"] = cmp.mapping.select_next_item({ count = half_screen_count() }),
+        ["<C-U>"] = cmp.mapping.select_prev_item({ count = half_screen_count() }),
+        ["<C-b>"] = cmp.mapping.scroll_docs(-4),
+        ["<C-f>"] = cmp.mapping.scroll_docs(4),
+        ["<C-Space>"] = cmp.mapping.complete(),
+    }
+end
+
+--- Whether the cmp completion menu is currently open.
+--- False when cmp is not installed (optional dependency).
+---@return boolean is_visible
+function M.is_completion_menu_visible()
+    local cmp_ok, cmp = pcall(require, "cmp")
+    if not cmp_ok then
+        return false
+    end
+    return cmp.visible()
+end
+
+--- Accept the selected completion item (menu must be open).
+--- Used by the menu-aware <CR> in AskAgentInput: <Tab> to move, <CR> to pick.
+---@return boolean handled -- true when a completion was accepted
+function M.accept_selected_completion()
+    local cmp_ok, cmp = pcall(require, "cmp")
+    if not cmp_ok or not cmp.visible() then
+        return false
+    end
+    cmp.confirm({ select = true })
+    return true
+end
+
+--- Close the completion menu without accepting anything.
+--- Used by the menu-aware <C-c> in AskAgentInput.
+---@return boolean handled -- true when a menu was dismissed
+function M.dismiss_completion_menu()
+    local cmp_ok, cmp = pcall(require, "cmp")
+    if not cmp_ok or not cmp.visible() then
+        return false
+    end
+    cmp.abort()
+    return true
+end
+
 --- Register the cmp source and apply buffer-local cmp config to AskAgentInput.
 --- Safe to call when nvim-cmp is not installed (no-op).
 function M.setup()
@@ -131,6 +219,9 @@ function M.setup()
                 sources = {
                     { name = M.source_name },
                 },
+                -- FYI cmp has no default insert-mode keys, so the menu needs its
+                -- own; buffer-local wins over any global cmp mapping config
+                mapping = M.completion_mappings(cmp_mod),
             })
         end,
     })

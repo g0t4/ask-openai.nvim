@@ -1,4 +1,4 @@
-# Recap: ask_slash_commands — completion lag + /resume_ two-step picker
+# Recap: ask_slash_commands — completion lag, /resume_ picker, and picker keys
 
 ## Goal
 
@@ -11,6 +11,8 @@ Two things, both about `AskAgent` command-line completion:
 2. Make `/resume_` discoverable: at a top-level `<TAB>` (e.g. `/` or `/r`) show the
    bare `/resume_` command as a hint, and only expand to the repo's recap names
    (`/resume_<name>`) once the user picks it and tabs again.
+3. Make the menu actually drivable: the user could see the menu but had **no way to
+   move through it or pick an item** in the `AskAgentInput` (blue) input box.
 
 ## Work completed
 
@@ -95,6 +97,82 @@ the top-level menu — less clutter, and the scan stays off the early keystrokes
 - `a0116168b` fix(completion): stop lagging command line — cache repo root, gate recap lookup
 - `6984468f8` feat(completion): offer bare /resume_ hint at top level, names on 2nd tab
 
+### Completion menu keys in AskAgentInput (second half of the session)
+
+**Diagnosis — the menu was inert, not mis-routed.**
+
+- Completion in `AskAgentInput` is nvim-cmp via
+  `lua/ask-openai/frontends/context/cmp_slash_commands.lua`; its `BufWinEnter`/
+  `BufEnter` autocmd called `cmp.setup.buffer({ sources = ... })` — **no `mapping`**.
+- The installed cmp ships **no default insert-mode keys**:
+  `~/.local/share/nvim/lazy/nvim-cmp/lua/cmp/config/default.lua:31` is `mapping = {}`
+  (version `v0.0.2-37-gfe29aba`). With no `mapping` in the buffer config, `<Tab>`,
+  `<C-n>`, `<C-y>`, `<CR>`, `<C-e>` never reached cmp.
+- cmp resolves keys by registering **global** insert-mode listeners
+  (`cmp/utils/keymap.lua` `keymap.listen`, bufnr -1) that consult the *current
+  buffer's* config at press time (`cmp/core.lua` `core.on_keymap` / `core.prepare`),
+  so buffer-scoped config is the right lever and other buffers keep their fallback.
+- `<CR>` could never be cmp's confirm key here regardless: it is buffer-mapped to
+  submit in `lua/ask-openai/agents/frontend.lua:1220`, and buffer-local maps win.
+
+**Key sources of truth consulted** (user's dotfiles, `~/repos/github/g0t4/dotfiles/.config/nvim`):
+
+- `lua/plugins/completions.lua`: `use_cmp_completions = false`, native LSP insert
+  completion on, and the `else` branch calls `cmp.setup({ enabled = ... })` allowing
+  cmp only for cmdline + `AskAgentInput` — again with no `mapping`.
+- `lua/plugins/completions/nvim_cmp/cmdline.lua`: `<Tab>`/`<S-Tab>` navigate,
+  `<C-D>`/`<C-U>` jump half a screen, edit keys close + refilter; `<Up>/<Down>`
+  explicitly rejected ("steal my ability to move up/down in command history").
+- `lua/plugins/completions/nvim_native/keymaps.lua`: native LSP completion uses
+  `<CR>` to accept, `<S-CR>` to dismiss; `<C-n>/<C-p>` left to nvim.
+- cmp's own `mapping.preset.insert` provides `<Down>/<Up>`, `<C-n>/<C-p>`, `<C-y>`,
+  `<C-e>` — notably **no `<CR>` and no `<Tab>`**, so `preset.insert` alone would not
+  have fixed this buffer anyway.
+
+**Changes**
+
+`lua/ask-openai/frontends/context/cmp_slash_commands.lua`:
+- `half_screen_count()` local helper.
+- `M.completion_mappings(cmp)` returns the buffer's insert-mode mapping table:
+  `<Tab>`/`<S-Tab>` select next/prev, `<C-n>`/`<C-p>` select (or `fallback()` when the
+  menu is closed), `<C-y>` confirm (`select = true`), `<C-e>` abort, `<C-D>`/`<C-U>`
+  jump `half_screen_count()`, `<C-b>`/`<C-f>` scroll docs, `<C-Space>` trigger.
+  Deliberately unmapped: `<CR>` (submit), `<Up>/<Down>` (cursor movement in a
+  multi-line prompt), `<C-d>/<C-u>` (delete-word / delete-to-line-start).
+- `M.is_completion_menu_visible()`, `M.accept_selected_completion()`,
+  `M.dismiss_completion_menu()` — cmp-optional wrappers (`pcall(require, "cmp")`)
+  returning `handled: boolean`, for the buffer's menu-aware keys.
+- The `BufWinEnter`/`BufEnter` autocmd now passes `mapping = M.completion_mappings(cmp_mod)`
+  alongside `sources`.
+
+`lua/ask-openai/agents/frontend.lua`:
+- New top-level `require("ask-openai.frontends.context.cmp_slash_commands")`.
+- `<CR>` (insert+normal, buffer-local, ~line 1220) is now menu-aware: accept the
+  selected completion when the menu is open, else submit. So `<Tab>` + `<CR>` picks.
+- `<C-c>` (insert+normal, ~line 1254) is now menu-aware: dismiss the menu first, and
+  only abort the agent on the next press — an interrupted pick no longer kills a
+  running agent.
+
+**Verified**
+
+- Live check in a real (headless) session with the user's config: after `doautocmd
+  BufWinEnter` on a buffer named `AskAgentInput`, `require("cmp.config").get()` shows
+  sources `ask_openai_slash_commands` and mapping keys
+  `<C-B> <C-D> <C-E> <C-F> <C-N> <C-P> <C-Space> <C-U> <C-Y> <S-Tab> <Tab>` (cmp
+  normalizes `<C-b>`→`<C-B>` etc.). Buffer-local insert maps are empty, as expected —
+  cmp drives keys through its global listeners.
+- `cmp_slash_commands_test.lua`: 11 pass, including three new mapping tests (Tab/S-Tab
+  present; accept/dismiss/jumps/scroll present; `<CR>`, `<Up>`, `<Down>`, `<C-d>`,
+  `<C-u>` absent) and two menu-helper tests.
+- `reopen_after_close_test.lua` and `user_input_window_test.lua` still pass.
+
+**Test-environment gotcha found the hard way:** nvim-cmp is **not requireable under
+`PlenaryBustedFile`** (lazy.nvim only puts it on the path for the real session), so
+`require("cmp")` at describe-body scope blew up the whole file. The mapping tests use
+a `fake_cmp()` stub instead, and the "cmp missing" case is simulated with
+`package.loaded["cmp"] = false` (not `nil`, which just drops the cache and lets the
+loader retry — and poisons the module for later tests in the same session).
+
 ## Current state
 
 - Both commits are in; working tree clean; nothing half-done.
@@ -107,7 +185,17 @@ the top-level menu — less clutter, and the scan stays off the early keystrokes
 
 ## Next steps
 
-1. Live sanity check in a real nvim session: `/` `<TAB>` shows `/resume_`; accept it,
+1. **Drive the menu by hand in a real session** (the one thing automation can't cover):
+   in `AskAgentInput`, `/` → menu appears → `<Tab>`/`<S-Tab>` move → `<CR>` or `<C-y>`
+   accepts → `<C-e>`/`<C-c>` dismisses → second `<Tab>` past `/resume_` lists recap
+   names → `<CR>` inserts the picked `/resume_<name>`.
+2. Optional: make `<S-CR>` menu-aware too (today it feeds a literal `<CR>` with flag
+   `"n"`, so it inserts a newline even with the menu open — arguably fine, but
+   inconsistent with `<CR>` now being menu-aware).
+3. Optional: `/` alone should pop the hint list without needing a following keystroke
+   (currently completion only fires on TextChanged after a slash). Cheap now that the
+   recap scan is gated.
+4. Live sanity check of the original complaint: `/` `<TAB>` shows `/resume_`; accept it,
    `<TAB>` again shows the recap names; typing feels instant.
 2. Decide whether the empty-lead hint is desirable in every context — it also appears
    while typing plain prompt text with no slash. User said "good by me" for now, so
@@ -134,6 +222,12 @@ the top-level menu — less clutter, and the scan stays off the early keystrokes
 - `luac -p` is the syntax gate (per user preference); run it before busted.
 - Bench harnesses need `~/repos/github/g0t4/devtools.nvim` on the runtimepath for
   `devtools.logs.logger`, plus `os.exit(0)` or headless `nvim -l` hangs until timeout.
+- cmp is NOT requireable inside `PlenaryBustedFile`; never `require("cmp")` in a test
+  file. Use a stub (`fake_cmp()`) or `package.loaded["cmp"] = false`.
+- `<S-CR>` uses `vim.api.nvim_feedkeys(..., "n", ...)`, i.e. **not remapped**, so it
+  bypasses the menu-aware `<CR>` on purpose and still inserts a newline.
+- cmp's key listeners are global; buffer config decides behavior per buffer, and
+  unmatched keys fall through to their normal insert-mode meaning.
 - User preferences honored here: named booleans over ambiguous inline expressions
   (`local should_list_recap_names = ...`), `snake_case`, EmmyLua annotations on the new
   helpers, commit with `--author="qwen<wes.mcclure+qwen@gmail.com>"`.

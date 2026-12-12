@@ -21,6 +21,7 @@ local model_params = require("ask-openai.agents.models.params")
 local LinesBuilder = require("ask-openai.agents.viewer.lines_builder")
 local MessageBuilder = require("ask-openai.rewrites.message_builder")
 local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
+local cmp_slash_commands = require("ask-openai.frontends.context.cmp_slash_commands")
 local skills = require("ask-openai.frontends.skills")
 local recaps = require("ask-openai.frontends.recaps")
 local HLGroups = require("ask-openai.hlgroups")
@@ -1217,9 +1218,15 @@ function AgentsFrontend.ensure_user_input_window_is_open(focus)
         })
 
         -- * submit on <CR> (insert & normal mode)
+        --   MENU AWARE: while the cmp completion menu is open <CR> accepts the
+        --   selected item instead of submitting, so a slash command / recap can
+        --   be picked with <Tab> + <CR> without touching <C-y>
         vim.keymap.set({ "i", "n" }, "<CR>", function()
+            if cmp_slash_commands.accept_selected_completion() then
+                return
+            end
             AgentsFrontend.send_user_message_from_user_input_window()
-        end, { buffer = bufnr, desc = "submit the queued user message" })
+        end, { buffer = bufnr, desc = "submit the queued user message (or accept the completion menu)" })
 
         -- * Shift+Enter inserts a blank line (for multi-line messages) without submitting
         vim.keymap.set("i", "<S-CR>", function()
@@ -1242,8 +1249,14 @@ function AgentsFrontend.ensure_user_input_window_is_open(focus)
     local bufnr = AgentsFrontend.user_input_window.buffer_number
     -- * <C-c> = universal interrupt: stop the agent but KEEP the windows open so
     --   you can inspect what happened (works from insert and normal mode)
-    vim.keymap.set({ "i", "n" }, "<C-c>", AgentsFrontend.abort_request,
-        { buffer = bufnr, desc = "stop the agent (windows stay open)" })
+    --   MENU AWARE: with the completion menu open <C-c> only closes the menu, so
+    --   an interrupted pick never kills a running agent; a second <C-c> aborts
+    vim.keymap.set({ "i", "n" }, "<C-c>", function()
+        if cmp_slash_commands.dismiss_completion_menu() then
+            return
+        end
+        AgentsFrontend.abort_request()
+    end, { buffer = bufnr, desc = "stop the agent (windows stay open); closes the completion menu first" })
     -- * <Esc> stops the agent in NORMAL mode only: from insert mode it keeps its
     --   default job (leave insert), so the rhythm is Esc (leave insert) then
     --   Esc again (stop). Never mapped in insert mode on purpose.

@@ -98,3 +98,117 @@ describe("cmp slash commands source", function()
         assert.is_nil(command_item.labelDetails)
     end)
 end)
+
+-- FYI cmp ships no default insert-mode keys, so the AskAgentInput menu needs an
+-- explicit mapping table; these tests pin the keys (and the ones we must NOT
+-- steal). NB: cmp is NOT requireable in the busted environment (lazy.nvim only
+-- loads it on InsertEnter), so a fake cmp module stands in -- the assertions are
+-- about WHICH keys we register, not about cmp's behavior.
+---@return table fake cmp module with the pieces M.completion_mappings uses
+local function fake_cmp()
+    ---@param name string
+    ---@return fun(...) table
+    local function recorded(name, calls)
+        return function(...)
+            calls[name] = (calls[name] or 0) + 1
+            return { __fake_mapping = name }
+        end
+    end
+
+    local calls = {}
+    return {
+        calls = calls,
+        visible = function()
+            return false
+        end,
+        mapping = setmetatable({
+            select_next_item = recorded("select_next_item", calls),
+            select_prev_item = recorded("select_prev_item", calls),
+            confirm = recorded("confirm", calls),
+            abort = recorded("abort", calls),
+            scroll_docs = recorded("scroll_docs", calls),
+            complete = recorded("complete", calls),
+        }, {
+            -- cmp.mapping(function(fallback) ... end) is also valid
+            __call = function(_, fn)
+                return { __fake_function_mapping = fn }
+            end,
+        }),
+    }
+end
+
+describe("cmp slash commands completion mappings", function()
+    it("maps <Tab>/<S-Tab> to move through the menu", function()
+        local cmp_stub = fake_cmp()
+        local mappings = cmp_slash_commands.completion_mappings(cmp_stub)
+        assert.is_table(mappings["<Tab>"])
+        assert.is_table(mappings["<S-Tab>"])
+    end)
+
+    it("maps accept, dismiss, big jumps and doc scrolling", function()
+        local cmp_stub = fake_cmp()
+        local mappings = cmp_slash_commands.completion_mappings(cmp_stub)
+        for _, key in ipairs({ "<C-y>", "<C-e>", "<C-n>", "<C-p>", "<C-D>", "<C-U>", "<C-b>", "<C-f>", "<C-Space>" }) do
+            assert.is_table(mappings[key], "missing mapping for " .. key)
+        end
+    end)
+
+    it("does not steal <CR>, <Up>/<Down> or <C-d>/<C-u>", function()
+        -- <CR> submits the message (and is menu-aware in agents/frontend.lua);
+        -- <Up>/<Down> move the cursor in a multi-line prompt;
+        -- <C-d>/<C-u> are delete-word / delete-to-line-start in insert mode
+        local cmp_stub = fake_cmp()
+        local mappings = cmp_slash_commands.completion_mappings(cmp_stub)
+        for _, key in ipairs({ "<CR>", "<Up>", "<Down>", "<C-d>", "<C-u>" }) do
+            assert.is_nil(mappings[key], "must not map " .. key)
+        end
+    end)
+end)
+
+-- the menu-aware <CR>/<C-c> in AskAgentInput go through these two helpers
+describe("cmp slash commands menu helpers", function()
+    -- NB `package.loaded["cmp"] = false` (not nil) is how Lua signals "require
+    -- failed"; nil would drop the cache and let the loader try again
+    local previous_cmp = package.loaded["cmp"]
+
+    after_each(function()
+        package.loaded["cmp"] = previous_cmp
+    end)
+
+    it("reports nothing to do when cmp is not installed", function()
+        package.loaded["cmp"] = false
+        assert.is_false(cmp_slash_commands.is_completion_menu_visible())
+        assert.is_false(cmp_slash_commands.accept_selected_completion())
+        assert.is_false(cmp_slash_commands.dismiss_completion_menu())
+    end)
+
+    it("accepts and dismisses via the stubbed cmp module", function()
+        local confirm_call_count = 0
+        local abort_call_count = 0
+        local is_menu_visible = false
+        package.loaded["cmp"] = {
+            visible = function()
+                return is_menu_visible
+            end,
+            confirm = function()
+                confirm_call_count = confirm_call_count + 1
+            end,
+            abort = function()
+                abort_call_count = abort_call_count + 1
+            end,
+        }
+
+        -- menu closed: helpers do nothing and report unhandled
+        assert.is_false(cmp_slash_commands.accept_selected_completion())
+        assert.is_false(cmp_slash_commands.dismiss_completion_menu())
+        assert.are_equal(0, confirm_call_count)
+        assert.are_equal(0, abort_call_count)
+
+        -- menu open: helpers act and report handled
+        is_menu_visible = true
+        assert.is_true(cmp_slash_commands.accept_selected_completion())
+        assert.are_equal(1, confirm_call_count)
+        assert.is_true(cmp_slash_commands.dismiss_completion_menu())
+        assert.are_equal(1, abort_call_count)
+    end)
+end)
