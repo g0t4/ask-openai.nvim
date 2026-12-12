@@ -45,3 +45,31 @@ def test_save_retrieval_trace_sanitizes_source_directory(tmp_path):
 
     assert path is not None
     assert path.parent == tmp_path / "nvim/ask-openai/rag/outside"
+
+
+def test_trace_keeps_all_candidates_with_text_scores_and_returned_flag(tmp_path):
+    request = LSPSemanticGrepRequest(query='q', instruct='i', topK=5, embedTopK=20)
+    candidates = [
+        LSPRankedMatch(
+            id=f'chunk-{i}', id_int=str(i), text=f'candidate source {i}',
+            file='example.py', start_line_base0=i, start_column_base0=0,
+            end_line_base0=i+1, end_column_base0=0,
+            type=ChunkType.TREESITTER, signature=f'function_{i}',
+            embed_score=i / 20, rerank_score=(20-i) / 20,
+            embed_rank=19-i, rerank_rank=i,
+        ) for i in range(20)
+    ]
+    path = save_retrieval_trace(
+        request, {'result': {'matches': candidates[:5]}},
+        candidates=candidates, started_ns=time.monotonic_ns(), state_home=tmp_path,
+    )
+    saved = json.loads(path.read_text())
+    assert len(saved['response']['result']['matches']) == 5
+    assert len(saved['candidates']) == 20
+    for i, candidate in enumerate(saved['candidates']):
+        assert candidate['text'] == f'candidate source {i}'
+        assert candidate['embed_score'] == i / 20
+        assert candidate['rerank_score'] == (20-i) / 20
+        assert candidate['embed_rank'] == 19-i
+        assert candidate['rerank_rank'] == i
+        assert candidate['returned'] == (i < 5)

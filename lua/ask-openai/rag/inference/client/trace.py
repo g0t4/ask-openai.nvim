@@ -41,6 +41,7 @@ def save_retrieval_trace(
     *,
     started_ns: int,
     state_home: Path | None = None,
+    candidates: list[Any] | None = None,
 ) -> Path | None:
     """Save one viewer-compatible trace without affecting retrieval success."""
     try:
@@ -55,6 +56,12 @@ def save_retrieval_trace(
             "request_body": _jsonable(request),
             "response": _jsonable(response),
         }
+        if candidates is not None:
+            returned_ids = {match.id for match in response["result"]["matches"]}
+            trace["candidates"] = [
+                {**_jsonable(candidate), "returned": candidate.id in returned_ids}
+                for candidate in candidates
+            ]
         directory = (state_home or XDG_STATE_HOME()) / "nvim/ask-openai/rag" / _source_dir(source)
         directory.mkdir(parents=True, exist_ok=True)
         collision = 0

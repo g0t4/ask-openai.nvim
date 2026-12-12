@@ -60,8 +60,9 @@ async def semantic_grep(
     stopper: Stopper = FAKE_STOPPER,
 ) -> list[LSPRankedMatch]:
     started_ns = time.monotonic_ns()
-    matches = await _semantic_grep(args, datasets, stopper)
-    save_retrieval_trace(args, {"result": {"matches": matches}}, started_ns=started_ns)
+    candidates = []
+    matches = await _semantic_grep(args, datasets, stopper, candidates)
+    save_retrieval_trace(args, {"result": {"matches": matches}}, started_ns=started_ns, candidates=candidates)
     return matches
 
 
@@ -69,6 +70,7 @@ async def _semantic_grep(
     args: LSPSemanticGrepRequest,
     datasets: Datasets,
     stopper: Stopper = FAKE_STOPPER,
+    candidates: list[LSPRankedMatch] | None = None,
 ) -> list[LSPRankedMatch]:
     logger.info(f"semantic_grep query: {args}")
     global_search = args.domains == "GLOBAL"
@@ -229,6 +231,9 @@ async def _semantic_grep(
     matches.sort(key=lambda c: c.rerank_score, reverse=True)
     for idx, c in enumerate(matches):
         c.rerank_rank = idx
+
+    if candidates is not None:
+        candidates.extend(matches)
 
     if embed_top_k > rerank_top_k:
         logger.warning(f"{embed_top_k=} > {rerank_top_k=} truncating")
