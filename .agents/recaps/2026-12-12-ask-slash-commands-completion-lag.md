@@ -199,9 +199,10 @@ loader retry — and poisons the module for later tests in the same session).
 
 ## Next steps
 
-1. Optional cleanup: the trailing space left after "select with a space" — if it ever
-   bothers anyone, the fix is `completion.get_commit_characters` or confirming on
-   space explicitly, NOT `<CR>`.
+1. ~~trailing space after a space-selected command~~ — **DECIDED: leave it.** The
+   trailing space is harmless here because the only consumer is the model, and no
+   agent is confused by "/tools ". Do not "fix" it with commit characters or an
+   explicit confirm-on-space (and never with `<CR>`).
 2. Decide whether `<C-y>` is still worth keeping now that `<Tab>` + space works
    (kept: it's the explicit, no-side-character accept).
 3. Optional: make `<S-CR>` menu-aware too (today it feeds a literal `<CR>` with flag
