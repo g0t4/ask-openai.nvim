@@ -259,3 +259,39 @@ async def test_pair_continuous_private_routing_mute_and_discard():
         await writer.wait_closed()
         await observer.wait_closed()
         await daemon._shutdown()
+
+
+@pytest.mark.asyncio
+async def test_on_demand_stop_wakes_preview_and_releases_mic():
+    from unittest.mock import Mock
+
+    mic = FakeMic()
+    mic.start = Mock()
+    mic.stop = Mock()
+    daemon = VoicedDaemon("unused", mic=mic, step_ms=30000, on_demand=True,
+                          transcriber=FakeTranscriber())
+    await daemon.start_listening()
+    await asyncio.sleep(0)
+    mic.start.assert_called_once()
+    await asyncio.wait_for(daemon.stop_listening(), 1)
+    mic.stop.assert_called_once()
+    assert not mic.capture_enabled
+
+
+@pytest.mark.asyncio
+async def test_only_launcher_uses_remote_and_can_fall_back():
+    from unittest.mock import AsyncMock, Mock
+
+    local = Mock()
+    local.transcribe.return_value = "local"
+    daemon = VoicedDaemon("unused", mic=FakeMic(), transcriber=local)
+    daemon._worker = AsyncMock()
+    daemon._worker.transcribe.side_effect = ["remote", None]
+    audio = np.ones(16000, dtype=np.float32)
+    assert await daemon._run_transcribe(audio) == "local"
+    daemon._worker.transcribe.assert_not_awaited()
+    daemon._launcher = True
+    assert await daemon._run_transcribe(audio * 0) == ""
+    assert await daemon._run_transcribe(audio) == "remote"
+    assert await daemon._run_transcribe(audio) == "local"
+    local.transcribe.assert_called_with(audio, launcher=True)

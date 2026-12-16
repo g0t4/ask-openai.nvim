@@ -15,6 +15,7 @@ from typing import Optional
 import numpy as np
 
 from tools.voiced.config import SAMPLE_RATE, socket_path
+from tools.voiced.launcher import LauncherWorker
 from tools.voiced.mic import Microphone
 from tools.voiced.pair import PairCapture
 from tools.voiced.ptt import PushToTalk
@@ -41,7 +42,15 @@ class VoicedDaemon:
         handsfree: bool = False,
         wake_words: bool = False,
         vad_config: Optional[VadConfig] = None,
+        on_demand: bool = False,
+        launcher_worker: Optional[str] = None,
     ) -> None:
+        if on_demand and (handsfree or wake_words):
+            raise ValueError("On-demand capture requires hands-free and wake words disabled")
+        self._launcher = False
+        self._worker = LauncherWorker(launcher_worker) if launcher_worker else None
+        self._on_demand = on_demand
+        self._stop_requested = asyncio.Event()
         self._pair = None
         self._handsfree = handsfree
         self._wake_words = wake_words
@@ -82,16 +91,20 @@ class VoicedDaemon:
         """Start mic, PTT listener, and socket server; block forever."""
         self._loop = asyncio.get_running_loop()
 
-        self._mic.start()
-        logger.info("mic started (device=%s, %d Hz)", self._device, SAMPLE_RATE)
+        if not self._on_demand:
+            self._mic.start()
+            logger.info("mic started (device=%s, %d Hz)", self._device, SAMPLE_RATE)
         if self._handsfree:
             logger.info("hands-free VAD active (auto start/stop on voice)")
         if self._wake_listener:
             await self._wake_listener.start()
             logger.info("wake-word listener active (say 'clanker, clanker' to start)")
 
-        self._ptt.start_hardware_listener()
+        if not self._on_demand:
+            self._ptt.start_hardware_listener()
 
+        if self._worker:
+            await self._worker.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32))
         await self.start_server()
 
         try:
@@ -176,6 +189,9 @@ class VoicedDaemon:
     async def start_listening(self) -> None:
         if self._pair or self._listening or self._finishing:
             return
+        if self._on_demand:
+            self._mic.start()
+        self._stop_requested.clear()
         self._listening = True
         # Pause the wake listener while actively listening so it doesn't
         # consume the same audio we are transcribing.
@@ -193,6 +209,8 @@ class VoicedDaemon:
         try:
             self._listening = False
             self._finishing = True
+            self._stop_requested.set()
+            self._mic.enable_capture(False)
             if self._transcribe_task:
                 await self._transcribe_task
                 self._transcribe_task = None
@@ -201,7 +219,8 @@ class VoicedDaemon:
             audio = self._mic.take()
             text = await self._run_transcribe(audio)
             if text:
-                logger.info("transcription [final]: %s", text)
+                if self._dictation_owner is None:
+                    logger.info("transcription [final]: %s", text)
                 await self._broadcast(
                     {"type": "transcription", "text": text, "final": True}
                 )
@@ -210,23 +229,30 @@ class VoicedDaemon:
             await self._broadcast({"type": "error", "message": str(error)})
         finally:
             try:
-                self._mic.enable_capture(False)
+                if self._on_demand:
+                    self._mic.stop()
                 if self._wake_listener:
                     await self._wake_listener.start()
                 await self._broadcast({"type": "status", "state": "idle"})
             finally:
                 self._dictation_owner = None
                 self._finishing = False
+                self._launcher = False
 
     async def _transcribe_loop(self) -> None:
         while self._listening:
-            await asyncio.sleep(self._step_seconds)
+            try:
+                await asyncio.wait_for(self._stop_requested.wait(), self._step_seconds)
+                return
+            except asyncio.TimeoutError:
+                pass
             if not self._listening:
                 break
             audio = self._mic.snapshot(max_samples=self._max_length_samples)
             text = await self._run_transcribe(audio)
             if text:
-                logger.info("transcription [live]: %s", text)
+                if self._dictation_owner is None:
+                    logger.info("transcription [live]: %s", text)
                 await self._broadcast(
                     {"type": "transcription", "text": text, "final": False}
                 )
@@ -234,6 +260,14 @@ class VoicedDaemon:
     async def _run_transcribe(self, audio: np.ndarray) -> str:
         if audio.size == 0:
             return ""
+        if self._launcher:
+            if not np.any(audio):
+                return ""
+            if self._worker:
+                text = await self._worker.transcribe(audio)
+                if text is not None:
+                    return text
+            return await asyncio.to_thread(self._transcriber.transcribe, audio, launcher=True)
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, self._transcriber.transcribe, audio)
 
@@ -256,6 +290,8 @@ class VoicedDaemon:
             if self._pair and self._dictation_owner is writer:
                 await self._pair.close()
                 self._pair = self._dictation_owner = None
+                if self._on_demand:
+                    self._mic.stop()
                 if self._wake_listener:
                     await self._wake_listener.start()
             elif self._dictation_owner is writer:
@@ -284,6 +320,8 @@ class VoicedDaemon:
             if self._dictation_owner or self._listening or self._finishing:
                 await self._send(writer, {"type": "error", "message": "Microphone is busy"})
                 return
+            if self._on_demand:
+                self._mic.start()
             self._dictation_owner = writer
             self._pair = PairCapture(
                 self._run_transcribe, lambda event: self._send(writer, event),
@@ -303,11 +341,15 @@ class VoicedDaemon:
                 )
                 return
             self._dictation_owner = writer
+            self._launcher = command.get("launcher") is True
             try:
                 await self.start_listening()
             except Exception as error:
                 self._listening = False
+                self._launcher = False
                 self._mic.enable_capture(False)
+                if self._on_demand:
+                    self._mic.stop()
                 self._dictation_owner = None
                 await self._send(writer, {"type": "error", "message": str(error)})
         elif command_type == "dictation_stop":
@@ -350,6 +392,8 @@ class VoicedDaemon:
 
     async def _shutdown(self) -> None:
         logger.info("shutting down")
+        if self._worker:
+            await self._worker.close()
         if self._wake_listener:
             await self._wake_listener.stop()
         if self._server:

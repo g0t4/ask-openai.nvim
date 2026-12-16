@@ -54,6 +54,9 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="enable wake-word activation: say 'clanker, clanker' to start and 'over'/'out' to stop",
     )
+    parser.add_argument("--launcher-worker", help="Optional persistent launcher transcription executable")
+    parser.add_argument("--on-demand", action="store_true",
+                        help="Keep Whisper loaded, open the mic only for socket requests")
     parser.add_argument("--private-fd", type=int, help="serve only this connected client, then exit")
     return parser.parse_args()
 
@@ -62,6 +65,8 @@ def main() -> None:
     args = parse_args()
     daemon = VoicedDaemon(
         model_path=args.model,
+        on_demand=args.on_demand,
+        launcher_worker=args.launcher_worker,
         n_threads=args.threads,
         step_ms=args.step_ms,
         max_length_ms=args.max_length_ms,

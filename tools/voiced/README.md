@@ -231,3 +231,35 @@ utterance. Each command returns a `pair_ack` with the command and state.
 Disconnect to release the lease. A client can also launch
 `python -m tools.voiced --private-fd FD` with a connected socket inherited
 from its parent. This process serves one client and exits on disconnect.
+
+## macOS login agent
+
+From the project root, run `tools/voiced/install-macos.sh` with the project
+environment and large-v3-turbo model installed. The installer fetches and
+checks Silero v6.2.0 alongside the model. The per-user LaunchAgent keeps
+Whisper resident and opens the default microphone on socket requests.
+Hardware PTT, wake words and background capture are off in this mode.
+Do not also start a second daemon on the same socket.
+
+To opt in to remote launcher transcription, append
+`--launcher-worker /absolute/path/to/connector` when installing. Only a
+private dictation request with `"launcher":true` sends audio to that worker.
+It receives successive audio snapshots and a complete final utterance.
+The connector must print `ready` and exchange length-prefixed 16 kHz mono
+PCM16LE requests for JSON string replies, one per line. A failed request
+falls back to local inference with 30 seconds before another remote attempt.
+Reinstall without the flag to stay local. Private speech text is omitted
+from daemon logs.
+
+```sh
+launchctl print gui/$(id -u)/com.g0t4.voiced
+tail ~/.local/state/ask-openai/voiced.log
+tail ~/Library/Logs/voiced.stderr.log
+```
+
+Stop and remove login registration with
+
+```sh
+launchctl bootout gui/$(id -u)/com.g0t4.voiced
+rm ~/Library/LaunchAgents/com.g0t4.voiced.plist
+```
