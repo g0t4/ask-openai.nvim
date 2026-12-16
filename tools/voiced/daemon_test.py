@@ -295,3 +295,16 @@ async def test_only_launcher_uses_remote_and_can_fall_back():
     assert await daemon._run_transcribe(audio) == "remote"
     assert await daemon._run_transcribe(audio) == "local"
     local.transcribe.assert_called_with(audio, launcher=True)
+
+
+@pytest.mark.asyncio
+async def test_client_disconnect_after_final_is_normal():
+    from unittest.mock import AsyncMock, Mock
+
+    daemon = VoicedDaemon("unused", mic=FakeMic(), transcriber=FakeTranscriber())
+    reader = AsyncMock()
+    reader.readline.side_effect = BrokenPipeError()
+    writer = Mock()
+    writer.wait_closed = AsyncMock(side_effect=BrokenPipeError())
+    await daemon._handle_client(reader, writer)
+    assert not daemon._clients

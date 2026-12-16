@@ -280,7 +280,11 @@ class VoicedDaemon:
         logger.info("client connected (%d total)", len(self._clients))
         try:
             while True:
-                line = await reader.readline()
+                try:
+                    line = await reader.readline()
+                except ConnectionError:
+                    # A client may close after final text, before the idle event.
+                    break
                 if not line:
                     break
                 await self._handle_command(line.decode("utf-8").strip(), writer)
