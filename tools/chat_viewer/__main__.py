@@ -1107,8 +1107,6 @@ def build_tool_result_message(
     if args.show_all and timings:
         root.add(Align.right((f"[dim {color}]⏱️  {timings.formatted_duration}[/]")))
 
-    content = decode_if_json(msg.content or "")
-
     # * always resolve the tool call request so formatting is driven by the
     #   request (function.name), never reverse-engineered from the result content
     request = get_tool_call_request(msg, requests_by_id)
@@ -1119,6 +1117,12 @@ def build_tool_result_message(
         )
 
     func_name = get_tool_call_name(request)
+    # if a given tool should not use JSON decode then register it here:
+    # PRN add more explicit registrations (i.e. run_xonsh? run_bash?)
+    if func_name == "execute_in_current_xonsh":
+        content = msg.content
+    else:
+        content = decode_if_json(msg.content or "")
 
     # Merge the originating tool call into this result box (post-fact review):
     # render the request name + arguments above the result so each result is
