@@ -35,7 +35,7 @@ function M.get_endpoints()
     local gemma4_url = "http://build21.lan:8011"
     local glm_url = "http://ask.lan:8015"
     local deepseek_url = "http://ask.lan:8014"
-    local muse_url = "http://build21.lan:8016"
+    local muse_url = "http://build21.lan:18016"
     local inkling2_url = "http://build21.lan:8017"
 
     -- FYI fine by me to collapse Endpoint into a string
