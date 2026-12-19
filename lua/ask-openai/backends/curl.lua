@@ -21,7 +21,7 @@ _G.CompletionsEndpoints = {
     v1_chat_completions = "/v1/chat/completions",
 }
 
----@alias OnParsedSSE fun(sse_wrapped: SSEWrapped)
+---@alias OnParsedSSE fun(sse_wrapped: SSEWrapped, completion: AccumulatedCompletion, content_added: boolean, reasoning_added: boolean)
 ---@alias ExplainError fun(text: string)
 ---@alias OnCurlExitedSuccessfully fun(completion: AccumulatedCompletion?)
 
@@ -355,6 +355,22 @@ function Curl.spawn(request, frontend)
     stderr:read_start(on_stderr)
 end
 
+--- Real and simulated streams publish the same live object, including on metadata-only events.
+---@param request CurlRequest
+---@param frontend StreamingFrontend
+---@param sse_wrapped SSEWrapped
+function Curl.publish_sse(request, frontend, sse_wrapped)
+    local completion = request.curl_accum or AccumulatedCompletion.new()
+    request.curl_accum = completion
+    completion.metadata.backend = completion.metadata.backend or request.response_backend
+    local content, reasoning = completion.content or "", completion.reasoning_content or ""
+    completion:add_sse(sse_wrapped)
+    if frontend.on_parsed_data_sse then
+        frontend.on_parsed_data_sse(sse_wrapped, completion,
+            content ~= (completion.content or ""), reasoning ~= (completion.reasoning_content or ""))
+    end
+end
+
 ---@param data_value string
 ---@param frontend StreamingFrontend
 ---@param request CurlRequest
@@ -372,13 +388,7 @@ function Curl.on_one_data_value(data_value, frontend, request)
         local sse_wrapped = SSEWrapped.new(sse_parsed)
         sse_wrapped:log("on_one_data_value[" .. tostring(request.type) .. "]")
 
-        -- * accumulate the full completion message (single source of truth, on the request)
-        local accum = request.curl_accum or AccumulatedCompletion.new()
-        request.curl_accum = accum
-        accum.metadata.backend = accum.metadata.backend or request.response_backend
-        accum:add_sse(sse_wrapped)
-
-        frontend.on_parsed_data_sse(sse_wrapped)
+        Curl.publish_sse(request, frontend, sse_wrapped)
         -- FYI not every SSE has to have generated tokens (choices), no need to warn if no parsed value
         completion_logger.log_sse_to_request(request, frontend)
 
