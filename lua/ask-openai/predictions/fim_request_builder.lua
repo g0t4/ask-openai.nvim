@@ -179,8 +179,7 @@ function FimRequestBuilder:fim_request()
                 -- TODO other models use their overrides in params.
                 -- TODO max_tokens?
             elseif model == models.MUSE then
-                body = params.body_for_muse_glimmer(body, level, true)
-                curl.body = body
+                curl.body = params.body_for_muse_glimmer(curl.body, level, true)
                 -- TODO max_tokens?
             elseif model == models.INKLING2 then
                 curl.body.chat_template_kwargs = {

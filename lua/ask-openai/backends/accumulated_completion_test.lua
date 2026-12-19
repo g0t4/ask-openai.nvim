@@ -44,6 +44,17 @@ describe("AccumulatedCompletion", function()
         assert.equals("m", accum.metadata.model)
     end)
 
+    it("finalizes usage-only replies at EOF without inventing a backend", function()
+        local accum = AccumulatedCompletion.new()
+        accum:add_sse(emit('{"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3}}'))
+        assert.is_true(accum:is_still_streaming())
+        accum:finish()
+        assert.is_true(accum:is_done_streaming())
+        assert.is_not_nil(accum.metadata.finished_at)
+        assert.is_nil(accum.metadata.backend)
+        assert.equals(15, accum:stats().total_tokens)
+    end)
+
     it("does not set finish_reason from empty content SSEs", function()
         local accum = AccumulatedCompletion.new()
         accum:add_sse(emit('{"timings":{"prompt_ms":1}}'))
@@ -54,7 +65,6 @@ describe("AccumulatedCompletion", function()
         local request = { type = "", body = { messages = {} } }
         local frontend = {
             on_parsed_data_sse = function() end,
-            on_sse_llama_server_timings = function() end,
             explain_error = function() end,
             on_curl_exited_successfully = function() end,
         }
@@ -68,7 +78,6 @@ describe("AccumulatedCompletion", function()
         local request = { type = "", body = { prompt = "p" } }
         local frontend = {
             on_parsed_data_sse = function() end,
-            on_sse_llama_server_timings = function() end,
             explain_error = function() end,
             on_curl_exited_successfully = function() end,
         }

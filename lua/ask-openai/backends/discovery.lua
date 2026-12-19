@@ -13,11 +13,11 @@ local snapshots, generations, waiting = {}, {}, {}
 -- No shell, waits, timers, or synchronous HTTP on Neovim's event loop.
 local function get_json(url, callback)
     vim.system({ "curl", "-sS", "--connect-timeout", "1", "--max-time", "3",
-        "-w", "\n%{http_code}", url }, { text = true }, function(result)
+        "-w", "\n%{http_code} %header{x-inference-backend}", url }, { text = true }, function(result)
         vim.schedule(function()
-            local body, status = (result.stdout or ""):match("^(.*)\n(%d+)%s*$")
+            local body, status, backend = (result.stdout or ""):match("^(.*)\n(%d+)%s*([%w_-]*)%s*$")
             local ok, decoded = pcall(vim.json.decode, body or "")
-            callback(result.code == 0 and tonumber(status) == 200 and ok and decoded or nil)
+            callback(result.code == 0 and tonumber(status) == 200 and ok and decoded or nil, backend ~= "" and backend or nil)
         end)
     end)
 end
@@ -56,7 +56,7 @@ function M.refresh(base_url, callback)
     local generation = (generations[base_url] or 0) + 1
     generations[base_url] = generation
     snapshots[base_url] = nil -- never retain stale data after a switch or failure
-    get_json(base_url .. "/v1/models", function(body)
+    get_json(base_url .. "/v1/models", function(body, backend)
         local info = body and client.extract_model_info(body)
         local entry = {
             base_url = base_url,
@@ -64,7 +64,7 @@ function M.refresh(base_url, callback)
             actual_model_name = info and info.name or nil,
             actual_model_abbreviation = info and models.abbreviate_actual_model_name(info.name) or nil,
             actual_model_info = info,
-            backend = body and detect(body),
+            backend = body and (backend or detect(body)),
         }
         local function finish()
             -- A slower earlier selection must not overwrite a newer probe.

@@ -84,4 +84,15 @@ describe("backend discovery", function()
         assert.equals(1, calls)
     end)
 
+    it("prefers Muse's backend header over ambiguous model ownership", function()
+        package.loaded["ask-openai.backends.llama_cpp.llama_server_client"] = {
+            extract_model_info = function(body) return { name = body.data[1].id } end }
+        vim.system = function(_, _, callback)
+            callback({ code = 0, stdout = '{"data":[{"id":"glimmer","owned_by":"executorch"}]}\n200 muse-inference' })
+        end
+        local d = require("ask-openai.backends.discovery")
+        d.refresh("http://muse")
+        assert.is_true(vim.wait(500, function() return d.get("http://muse").status == "ready" end, 10))
+        assert.equals("muse-inference", d.get("http://muse").backend)
+    end)
 end)

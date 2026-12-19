@@ -35,28 +35,17 @@ end
 ---@return table
 ---@param endpoint_model_info? EndpointModelInfo @Discovery snapshot; only used for explicit exceptions
 function M.request_timings_too(generic_body, endpoint_model_info)
-    if endpoint_model_info then
-        generic_body = vim.tbl_deep_extend("force", {}, generic_body, {
-            -- at least need this for vllm and sglang, doesn't hurt to have on llama-server too
-            stream_options = { include_usage = true }, -- openai "usage" on last SSE before [DONE], vllm: this also includes `metrics`
-        })
-        if endpoint_model_info.backend == "vllm" then
-            -- TODO any other fields in vllm?
-        elseif endpoint_model_info.backend == "sglang" then
-            generic_body = vim.tbl_deep_extend("force", {}, generic_body, {
-                return_spec_tokens_details = true,
-                return_cached_tokens_details = true,
-                -- opt-in, custom final-SSE timing overlay (assume available for all local sglang deployments)
-                return_timings = true,
-            })
-            -- elseif endpoint_model_info == "llama-server" then
-        else
-            -- * assume llama-server
-            -- TODO do I want this off normally? how heavy of a penalty is this? could I get timings alone w/o the rest? (i.e. raw prompt in last sse?)
-            generic_body.verbose = true -- timings, raw input prompt, etc
-        end
+    -- Ask for usage even while endpoint discovery is warming up.
+    local defaults = { stream_options = { include_usage = true } }
+    local backend = endpoint_model_info and endpoint_model_info.backend
+    if backend == "sglang" then
+        defaults.return_spec_tokens_details = true
+        defaults.return_cached_tokens_details = true
+        defaults.return_timings = true
+    elseif backend == "llama-server" then
+        defaults.verbose = true
     end
-    return generic_body
+    return default_to_recommended(generic_body, defaults)
 end
 
 function M.body_for(config_model, generic_body, reasoning_level, endpoint_model_info)
@@ -308,7 +297,7 @@ function M.body_for_muse_glimmer(request_body, effort, is_prediction)
         -- TODO stick Muse, or maybe deepseek/codex/claude, on finding the best prompt for a spectrum of FIM tasks, for Muse... Muse seems highly maleable w.r.t. thinking
         if is_prediction then
             -- replace system message for predictions only (formerly FIM now Edit Predictions)
-            sys_message = "Do not overthink this, the user is only asking for a code prediction, return the first thing that comes to mind. Do not reason for more than 100 tokens. Do not wrap your suggestion in backticks"
+            local sys_message = "Do not overthink this, the user is only asking for a code prediction, return the first thing that comes to mind. Do not reason for more than 100 tokens. Do not wrap your suggestion in backticks"
             request_body.messages[1].content = sys_message
         end
 

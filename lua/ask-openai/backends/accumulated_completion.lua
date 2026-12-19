@@ -1,5 +1,6 @@
 local log = require("devtools.logs.logger").universal()
 local ansi = require("devtools.ansi")
+local completion_stats = require("ask-openai.backends.completion_stats")
 local response_metadata = require("ask-openai.backends.response_metadata")
 local SSEDeltaWrapped = require("ask-openai.backends.sse_delta_wrapped")
 local ToolCall = require("ask-openai.agents.tools.tool_call")
@@ -13,6 +14,8 @@ local time = require("ask-openai.helpers.time")
 ---@field finish_reason? string
 ---@field tool_calls ToolCall[] -- empty if none
 ---@field metadata table
+---@field generation_settings? table
+---@field truncated? boolean
 ---@field completion_type "raw"|"chat"|nil -- detected once an SSE carrying raw or chat payload arrives
 local AccumulatedCompletion = {}
 AccumulatedCompletion.__index = AccumulatedCompletion
@@ -111,6 +114,9 @@ function AccumulatedCompletion:add_sse(sse_wrapped)
 
     -- * metadata accumulation (shared with downstream)
     response_metadata.accumulate_metadata(sse_wrapped, self)
+    -- Keep raw FIM diagnostics out of chat metadata sent to the trace logger.
+    if type(sse.generation_settings) == "table" then self.generation_settings = sse.generation_settings end
+    if sse.truncated then self.truncated = true end
 
     -- * raw completions (/v1/completions)
     if detected_type == "raw" then
@@ -175,24 +181,23 @@ function AccumulatedCompletion:is_done_streaming()
     return not self:is_still_streaming()
 end
 
---- Force-mark done when the request ended but the backend never sent metrics/timings
---- (which is the normal "done" signal). Callers should warn loudly so this backend
---- eventually gets metrics added (otherwise trace logging was about to be lost).
----@return boolean was_force_marked -- true only if THIS call marked it done
-function AccumulatedCompletion:force_mark_done_for_missing_metrics()
-    if self.metadata == nil then
-        self.metadata = {}
-    end
+--- Calculate on demand so reports after finish_reason always participate.
+---@return CompletionStats?
+function AccumulatedCompletion:stats()
+    return completion_stats.calculate(self.metadata)
+end
 
-    local is_already_done = self.metadata.done ~= nil
-    if is_already_done then
-        return false
-    end
-
+--- At transport EOF, usage-only responses and partial timing reports are final too.
+function AccumulatedCompletion:finish()
+    if self:is_done_streaming() then return end
+    local stats = self:stats()
     self.metadata.done = true
     self.metadata.finished_at = time.timestamp_utc_now()
-    self.metadata.backend = "missing_metrics" -- sentinel so these traces are spot-able later
-    return true
+    if stats then
+        self.metadata.backend = stats.backend
+    else
+        self.metadata.backend = self.metadata.backend or "missing_metrics"
+    end
 end
 
 return AccumulatedCompletion

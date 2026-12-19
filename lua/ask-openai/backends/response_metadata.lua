@@ -1,4 +1,3 @@
-local log = require("devtools.logs.logger").universal()
 local time = require("ask-openai.helpers.time")
 
 -- Preserve server fields without translating their units or semantics.
@@ -8,11 +7,8 @@ local M = {}
 ---@param accumulated_message table
 function M.accumulate_metadata(sse_wrapped, accumulated_message)
     local sse = sse_wrapped.sse_parsed
-    -- TODO! 2026-11-27 move this into AccumulatedCompletion's builder
-    -- FYI safe to assume timings are always present in our deployment standards
-    --  so do not bother with finish_reason as a part of being "done"... b/c that always comes before timings anyways
-    -- FYI model is on SSE level for sglang, llama-server and vllm
-
+    -- finish_reason can precede usage and timings. The transport finalizes
+    -- incomplete or usage-only reports at EOF via AccumulatedCompletion:finish().
     -- ensure metadata exists
     accumulated_message.metadata = accumulated_message.metadata or {}
     local metadata = accumulated_message.metadata
@@ -20,11 +16,7 @@ function M.accumulate_metadata(sse_wrapped, accumulated_message)
     -- * preserve fields
     for _, field in ipairs({ "timings", "usage", "metrics", "sglext", "backend", "model" }) do
         if sse[field] ~= nil then
-            if metadata[field] ~= nil and metadata[field] ~= sse[field] then
-                -- checking if value is new => we shouldn't ever see a different value per field and really shouldn't be seeing any field twice (in diff SSEs anyways)...
-                --   we could see it twice if we call this copy() repeatedly
-                log:error("YIKES message['" .. field .. "'] already set with: ", metadata[field], "will replace with:  ", sse[field])
-            end
+            -- Usage reports can be cumulative snapshots. The newest snapshot wins.
             metadata[field] = sse[field]
         end
     end

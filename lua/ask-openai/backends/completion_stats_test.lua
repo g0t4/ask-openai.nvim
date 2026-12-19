@@ -1,0 +1,76 @@
+require("ask-openai.helpers.test_setup").modify_package_path()
+local AccumulatedCompletion = require("ask-openai.backends.accumulated_completion")
+local SSE = require("ask-openai.backends.sse_wrapped")
+local calculate = require("ask-openai.backends.completion_stats").calculate
+
+describe("completion stats", function()
+    it("merges split vLLM reports after finish_reason without double-counting usage", function()
+        local completion = AccumulatedCompletion.new()
+        completion:add_sse(SSE.new({ choices = { { delta = { content = "  ok" }, finish_reason = "stop" } } }))
+        assert.is_nil(completion:stats())
+        completion:add_sse(SSE.new({ choices = {}, usage = { prompt_tokens = 10, completion_tokens = 1 } }))
+        assert.equals(11, completion:stats().total_tokens)
+        completion:add_sse(SSE.new({ metrics = { generation_time_ms = 100, time_to_first_token_ms = 20,
+            tokens_per_second = 75, speculative_decoding = { num_draft_tokens = 10, num_accepted_draft_tokens = 7 } },
+            usage = { prompt_tokens = 10, completion_tokens = 11, prompt_tokens_details = { cached_tokens = 8 } } }))
+        local original = vim.deepcopy(completion.metadata)
+        local stats = completion:stats()
+        assert.equals(21, stats.total_tokens)
+        assert.equals(100, stats.input.estimated_tokens_per_second)
+        assert.is_nil(stats.input.tokens_per_second)
+        assert.equals(100, stats.output.tokens_per_second)
+        assert.equals(75, stats.output.overall_tokens_per_second)
+        assert.equals(0.7, stats.output.draft.acceptance_rate)
+        assert.equals("  ok", completion.content)
+        assert.same(original, completion.metadata)
+    end)
+
+    it("reads SGLang choice timings without requiring an extension", function()
+        local path = "tools/chat_viewer/fixtures/sglang-sse-timings.json"
+        local report = vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+        local completion = AccumulatedCompletion.new()
+        completion:add_sse(SSE.new(report))
+        completion:finish()
+        assert.equals("sglang", completion.metadata.backend)
+        assert.is_truthy(completion.metadata.finished_at)
+        local stats = completion:stats()
+        assert.equals(1101, stats.total_tokens)
+        assert.equals(200, stats.input.uncached_tokens)
+        assert.equals(500, stats.input.estimated_tokens_per_second)
+        assert.equals(400, stats.time_to_first_token_ms)
+        assert.equals(10, stats.queue_ms)
+        assert.equals(500, stats.output.decode_ms)
+        assert.equals(200, stats.output.tokens_per_second)
+        assert.equals(81, stats.output.non_reasoning_tokens)
+        assert.equals(0.8, stats.output.draft.acceptance_rate)
+        report.usage = nil
+        assert.equals(1101, calculate(report).total_tokens)
+        report.timings.choices[2] = { index = 1 }
+        report.usage = { prompt_tokens = 1000, completion_tokens = 202 }
+        assert.equals(1202, calculate(report).total_tokens)
+        assert.is_nil(calculate(report).output.draft)
+        assert.is_nil(calculate(report).output.decode_ms)
+    end)
+
+    it("preserves explicit Muse identity and does not double count cache", function()
+        local completion = AccumulatedCompletion.new()
+        completion:add_sse(SSE.new({ backend = "muse-inference", choices = {} }))
+        completion:add_sse(SSE.new({ timings = { prompt_n = 2, cache_n = 30, predicted_n = 4, prompt_ms = 10 },
+            usage = { prompt_tokens = 32, completion_tokens = 4 } }))
+        local stats = completion:stats()
+        assert.equals("muse-inference", stats.backend)
+        assert.equals(36, stats.total_tokens)
+        assert.equals(2, stats.input.uncached_tokens)
+        assert.equals(200, stats.input.tokens_per_second)
+    end)
+
+    it("keeps missing rates and acceptance unknown and preserves zero counts", function()
+        local stats = calculate({ metrics = { generation_time_ms = 10, mean_itl_ms = 0,
+            speculative_decoding = { num_draft_tokens = 5 } },
+            usage = { prompt_tokens = 10, completion_tokens = 1, prompt_tokens_details = { cached_tokens = 10 } } })
+        assert.equals(0, stats.input.uncached_tokens)
+        assert.is_nil(stats.output.tokens_per_second)
+        assert.is_nil(stats.output.draft.acceptance_rate)
+        assert.is_nil(calculate({ timings = vim.NIL, usage = vim.NIL }))
+    end)
+end)

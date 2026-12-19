@@ -35,8 +35,10 @@ describe("DeepSeek actual model token defaults", function()
         end
     end)
 
-    it("only defaults timing extension for the patched GLM deployment", function()
-        assert.is_nil(body("other-sglang-model", "sglang").return_timings)
+    it("requests usage before discovery and respects explicit SGLang overrides", function()
+        assert.is_true(params.request_timings_too({}).stream_options.include_usage)
+        assert.is_true(body("other-sglang-model", "sglang").return_timings)
+        assert.is_nil(body("glimmer", "muse-inference").verbose)
         assert.is_nil(body("glm-5.3-flash", "vllm").return_timings)
         assert.is_false(body("glm-5.3-flash", "sglang", { return_timings = false }).return_timings)
     end)
