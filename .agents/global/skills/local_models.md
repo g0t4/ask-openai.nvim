@@ -7,7 +7,7 @@ description: OpenAI-compatible /v1/chat/completions contract for local servers (
 Reference for agents writing or reviewing a harness (request builder, SSE
 parser, response accumulator, metrics collector, LangChain client) against
 local OpenAI-compatible servers: **vLLM**, **llama-server** (llama.cpp),
-**SGLang**.
+**SGLang** and **Muse Inference**.
 
 Provenance markers used below:
 - **(official)** — verified against upstream docs/source (see Sources).
@@ -320,7 +320,29 @@ Wes's clients for exactly these backends, in
 `~/repos/github/g0t4/langchain-llama-server`. Use them (or mirror their
 behavior) instead of raw `ChatOpenAI` when backend extras matter.
 
-### `ChatOpenAICompatible` — the current client (all three backends)
+### Start with Clanker Mode for a working Python harness
+
+The most complete example is
+`~/repos/github/g0t4/dotfiles/tools/clanker_mode/clanker_stream.py`.
+Follow `StreamingRound.invoke` and `ainvoke` for tool-bound models, throttled
+`stream.preview()` updates, strict final tool validation and interrupted streams.
+See `clanker_mode.py` → `record_round` for writing the trace and a separate stats
+snapshot. Check `stream_test.py` and `clanker_mode_test.py` for late usage and
+split tool arguments.
+
+Use `capture_completion(bound.stream(messages))` or
+`acapture_completion(bound.astream(messages))` from `langchain_openai_compatible`
+for any LangChain chat model. Iterate the stream for normal chunks or iterate
+`stream.events()` for `ChunkEvent` objects with `.chunk` and `.raw_chunks`,
+followed by one local `AccumulatedCompletion` on natural exhaustion.
+Always drain past `finish_reason` to capture trailing diagnostics. Use
+`completion.message` and `completion.stats` instead of merging chunks or
+scanning for backend fields in each application. For a plain `AIMessage`,
+call `calculate_stats(message)`. Providers that drop raw events can still
+supply LangChain usage. After an interruption use `stream.get_trace().stats`
+for partial reports.
+
+### `ChatOpenAICompatible` — the current client
 
 `langchain_openai_compatible.chat_models.ChatOpenAICompatible`, a
 `BaseChatOpenAI` subclass. Design goals: keep the **raw server chunks** while
@@ -341,7 +363,7 @@ What it does:
   on the first identifiable event (LangChain concatenates string metadata on
   add, so emitting it repeatedly would corrupt merges). Precedence:
   1. `x-inference-backend` response header (deployment-declared) **(local ext)**
-  2. `Server: llama.cpp` header → `llama-server`
+  2. Top-level `backend` when supplied, otherwise `Server: llama.cpp` → `llama-server`
   3. `system_fingerprint` startswith `vllm-` → `vllm`;
      matches `b[0-9]+-[0-9a-f]+` → `llama-server`
   4. `sglext` present, or `timings` with `choices` → `sglang`
@@ -398,10 +420,16 @@ reads the **latest report of each kind** (`usage`, `metrics`, `sglext`,
     output tok/s = `1000 / mean_itl_ms`; spec from `metrics.speculative_decoding`
     (`num_draft_tokens`, `num_accepted_draft_tokens`, `draft_acceptance_rate`,
     `mean_acceptance_length`).
+  - **muse-inference** (local ext) uses the same flat timings as llama-server.
+    Preserve the declared backend. The Neovim accumulator intentionally matches
+    the flat timings branch to set `done` and `finished_at` even when the first
+    chunk already supplied `backend`.
   - **llama-server** (`timings`): `cache_n`, `prompt_n` (total input =
     `prompt_n + cache_n` when usage absent), `predicted_n`,
     `prompt_per_second`, `predicted_per_second`, `draft_n`/`draft_n_accepted`.
-- Output `CompletionStats`: `input.{tokens, cached_tokens, tokens_per_second}`,
+- Output `CompletionStats` includes `backend`, `total_tokens`,
+  `input.{tokens, cached_tokens, uncached_tokens, prefill_ms, tokens_per_second, estimated_tokens_per_second}`,
+  `output.{decode_ms, mean_itl_ms, overall_tokens_per_second}`,
   `output.{tokens, reasoning_tokens, non_reasoning_tokens, tokens_per_second,
   draft.{drafted_tokens, accepted_tokens, acceptance_rate, mean_accept_length}}`,
   `time_to_first_token_ms`, `queue_ms`. Draft acceptance rate is computed as
