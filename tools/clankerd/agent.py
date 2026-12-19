@@ -16,11 +16,12 @@ from typing import Literal, Union
 import httpx
 from langchain.agents import create_agent
 from langchain.tools import ToolRuntime
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import AIMessage, SystemMessage
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langchain_llama_server import ChatLlamaServer
+from langchain_openai_compatible import calculate_stats
 from langchain_mcp_adapters.tools import load_mcp_tools
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -604,6 +605,13 @@ class ClankerAgent:
                 elif event_type == "on_chat_model_end":
                     if self._speech_enabled:
                         self._speech.model_end(event.get("run_id"))
+                    # LangGraph has already merged this run's chunks, including late usage.
+                    output = event.get("data", {}).get("output")
+                    if self._trace and isinstance(output, AIMessage):
+                        self._trace.event(
+                            "model_stats", run_id=event.get("run_id"),
+                            stats=calculate_stats(output).model_dump(mode="json", exclude_none=True),
+                        )
 
         except asyncio.CancelledError:
             interrupted = True
