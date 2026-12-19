@@ -21,7 +21,7 @@ from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langchain_llama_server import ChatLlamaServer
-from langchain_openai_compatible import calculate_stats
+from langchain_openai_compatible import model_trace_fields
 from langchain_mcp_adapters.tools import load_mcp_tools
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -610,7 +610,7 @@ class ClankerAgent:
                     if self._trace and isinstance(output, AIMessage):
                         self._trace.event(
                             "model_stats", run_id=event.get("run_id"),
-                            stats=calculate_stats(output).model_dump(mode="json", exclude_none=True),
+                            **model_trace_fields(output, include_completion=False),
                         )
 
         except asyncio.CancelledError:

@@ -326,8 +326,8 @@ The most complete example is
 `~/repos/github/g0t4/dotfiles/tools/clanker_mode/clanker_stream.py`.
 Follow `StreamingRound.invoke` and `ainvoke` for tool-bound models, throttled
 `stream.preview()` updates, strict final tool validation and interrupted streams.
-See `clanker_mode.py` → `record_round` for writing the trace and a separate stats
-snapshot. Check `stream_test.py` and `clanker_mode_test.py` for late usage and
+Follow `clanker_mode.py` → `wes.ai.session.Session.record_round` for writing
+a `model_round` with the completion and stats snapshot. Check `stream_test.py` and `clanker_mode_test.py` for late usage and
 split tool arguments.
 
 Use `capture_completion(bound.stream(messages))` or
@@ -341,6 +341,15 @@ scanning for backend fields in each application. For a plain `AIMessage`,
 call `calculate_stats(message)`. Providers that drop raw events can still
 supply LangChain usage. After an interruption use `stream.get_trace().stats`
 for partial reports.
+
+For a new Python trace, use `JsonlTrace(directory)` from
+`langchain_openai_compatible` or reuse the existing app writer. Call
+`trace.event("model_round", **model_trace_fields(source))` with a captured
+completion, interrupted trace, or plain invoke result. LangGraph already
+merges progress chunks into `on_chat_model_end` output. See
+`mcp-servers/src/agents/subagents/delegate.py` for that path. Full traces
+can contain sensitive content and headers. Use
+`model_trace_fields(source, include_completion=False)` for stats alone.
 
 ### `ChatOpenAICompatible` — the current client
 
