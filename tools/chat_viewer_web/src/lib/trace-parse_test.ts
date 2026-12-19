@@ -118,3 +118,14 @@ test('summary groups records by backend and totals only multi-turn traces', () =
   assert.deepEqual(summary.totals, [])
   assert.ok(summary.headers.includes('draft'))
 })
+
+test('JSONL preserves separate SGLang draft reports', () => {
+  const message = recordToMessage({
+    type: 'message', message: { role: 'assistant', content: 'answer' },
+    metadata: { response: {
+      timings: { choices: [{ prompt_tokens: 10, completion_tokens: 3 }] },
+      sglext: { spec_tokens_details: { spec_num_proposed_drafts: 4, spec_num_correct_drafts: 3 } }
+    } }
+  })
+  assert.equal(normalizeStats(message)!.accepted, 3)
+})

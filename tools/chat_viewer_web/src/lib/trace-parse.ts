@@ -42,7 +42,8 @@ export function recordToMessage(record: TraceRecord): Message | null {
     response.usage != null ||
     metadata.usage != null ||
     response.timings != null ||
-    response.metrics != null
+    response.metrics != null ||
+    response.sglext != null
   if (!hasTimingData) return message as Message
 
   // langchain maps openai's `usage` to `response.token_usage` (and re-derives
@@ -50,6 +51,7 @@ export function recordToMessage(record: TraceRecord): Message | null {
   const usage = response.token_usage ?? response.usage ?? metadata.usage
   if (usage != null) message.usage = usage as ResponseStats['usage']
   if (response.metrics != null) message.metrics = response.metrics as ResponseStats['metrics']
+  if (response.sglext != null) message.sglext = response.sglext as ResponseStats['sglext']
   if (response.timings != null) message.timings = response.timings as ResponseStats['timings']
   return message as Message
 }

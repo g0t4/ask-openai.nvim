@@ -1,4 +1,3 @@
-import pytest
 """Exercise the shared CLI/Textual renderer with usage-only and mixed traces."""
 from io import StringIO
 from rich.console import Console
@@ -6,8 +5,7 @@ from tools.chat_viewer import __main__ as viewer
 from tools.chat_viewer.timings import parse_timings_from_message
 
 
-@pytest.mark.skip(reason="Stats render expectations predate the current timing output")
-def test_usage_metrics_render_per_message_summary_and_trace_fallback(monkeypatch):
+def test_usage_metrics_render_per_message_and_summary(monkeypatch):
     monkeypatch.setattr(viewer.args, "show_all", True)
     response = {
         "role": "assistant", "content": "OK",
@@ -17,22 +15,14 @@ def test_usage_metrics_render_per_message_summary_and_trace_fallback(monkeypatch
                     "tokens_per_second": 11.7},
     }
     output = StringIO()
-    # FYI this test might be moot now that I removed using last_sse for timings on TraceDTO level (might bring it back on message DTO level)
     viewer.render_trace_to_console(Console(file=output, width=300, color_system=None),
                                    viewer.TraceDTO(messages=[viewer.TraceMessageDTO.from_dict(response)], model_name="deepseek-v4.1-flash",))
     text = output.getvalue()
     assert "overall output" not in text
     assert "TTFT: 118.6 ms" in text
-    assert "vLLM assistant timings" in text
-    # assert "thinking" in text and "duration" in text  # removed: output format changed
-    assert "Assistant Generation Speed" not in text
-    # Top-level-only last_sse data uses the same parser and display.
-    output = StringIO()
-    monkeypatch.setattr(viewer, "_console", Console(file=output, width=160, color_system=None))
-    assert "overall output" not in output.getvalue()
+    assert "vLLM + deepseek-v4.1-flash timings" in text
 
 
-@pytest.mark.skip(reason="Stats render expectations predate the current timing output")
 def test_mixed_backends_and_missing_cache_render_without_crashing(monkeypatch):
     monkeypatch.setattr(viewer.args, "show_all", False)
     messages = [
@@ -43,8 +33,20 @@ def test_mixed_backends_and_missing_cache_render_without_crashing(monkeypatch):
     ]
     output = StringIO()
     viewer.render_trace_to_console(Console(file=output, width=300, color_system=None),
-                                   viewer.TraceDTO(messages=[viewer.TraceMessageDTO.from_dict(message) for message in messages]))
+                                   viewer.TraceDTO(messages=[viewer.TraceMessageDTO.from_dict(message) for message in messages], model_name="mixed"))
     text = output.getvalue()
-    assert "llama-server assistant timings" in text
-    assert "vLLM assistant timings" in text
+    assert "llama-server + mixed timings" in text
+    assert "vLLM + mixed timings" in text
     assert "MISS" not in text
+
+
+def test_jsonl_projects_separate_sglang_draft_report():
+    record = {
+        "message": {"role": "assistant", "content": "answer"},
+        "metadata": {"response": {
+            "timings": {"choices": [{"prompt_tokens": 10, "completion_tokens": 3}]},
+            "sglext": {"spec_tokens_details": {"spec_num_proposed_drafts": 4, "spec_num_correct_drafts": 3}},
+        }},
+    }
+    message = viewer.hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record)
+    assert parse_timings_from_message(message).formatted_acceptance_rate == "75%"

@@ -57,6 +57,7 @@ test('vLLM per-generation stats retain raw semantics and count cached input once
       speculative_decoding: { num_draft_tokens: 5, num_accepted_draft_tokens: 1, draft_acceptance_rate: 0.2, mean_acceptance_length: 2 } }
   }
   const original = structuredClone(response)
+  assert.equal(normalizeStats(response)!.outputRate, 1000 / 52.29)
   const text = formatResponseStats(response).join('\n')
   for (const part of ['in: 20', 'out: 20', 'reasoning: 10', 'TTFT: 118.6 ms',
     'decode: 52.3 ms', '1/5 (20.0% accepted)']) {
@@ -130,4 +131,13 @@ test('Muse retains its backend and flat timing counts', () => {
   assert.equal(stats?.backend, 'muse-inference')
   assert.equal(stats?.newInput, 1)
   assert.equal(stats?.totalInput, 249)
+})
+
+test('SGLang choice timings can accompany a separate speculation report', () => {
+  const stats = normalizeStats({
+    timings: { choices: [{ decode_throughput: 200, completion_tokens: 3 }] },
+    sglext: { spec_tokens_details: { spec_num_proposed_drafts: 4, spec_num_correct_drafts: 3 } }
+  })!
+  assert.equal(stats.outputRate, 200)
+  assert.equal(stats.accepted, 3)
 })

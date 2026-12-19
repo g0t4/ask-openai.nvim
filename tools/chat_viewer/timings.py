@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from langchain_openai_compatible.stats import acceptance_rate, calculate_report_stats, uncached_tokens
 
 
 FLAT_TIMING_BACKENDS = ("llama-server", "muse-inference")
@@ -31,32 +32,14 @@ class AssistantMessageTimingsDTO:
     mean_acceptance_length: float | None = None
     reported_draft_acceptance_rate: float | None = None
 
+    estimated_input_tokens_per_second: float | None = None
+    estimated_decode_tokens_per_second: float | None = None
+
     @property
     def uncached_prompt_tokens(self) -> int | None:
         if self.backend in FLAT_TIMING_BACKENDS:
             return self.prompt_tokens
-        if self.cached_tokens is None or not 0 <= self.cached_tokens <= self.prompt_tokens:
-            return None
-        return self.prompt_tokens - self.cached_tokens
-
-    @property
-    def estimated_input_tokens_per_second(self) -> float | None:
-        uncached = self.uncached_prompt_tokens
-        if (self.backend not in ("vllm", "sglang") or uncached is None or uncached <= 0
-                or self.time_to_first_token_ms is None or self.time_to_first_token_ms <= 0):
-            return None
-        # TTFT includes first-token work and other overhead, not pure prefill.
-        return uncached * 1000 / self.time_to_first_token_ms
-
-    @property
-    def estimated_decode_tokens_per_second(self) -> float | None:
-        if self.backend == "sglang" and self.predicted_tokens_per_second > 0:
-            return self.predicted_tokens_per_second
-        if (self.backend not in ("vllm", "sglang") or self.predicted_tokens <= 1
-                or self.generation_time_ms is None or self.generation_time_ms <= 0):
-            return None
-        # Decode duration starts at the first token: N tokens span N-1 intervals.
-        return (self.predicted_tokens - 1) * 1000 / self.generation_time_ms
+        return uncached_tokens(self.prompt_tokens, self.cached_tokens)
 
     @property
     def input_tokens(self) -> int:
@@ -82,12 +65,8 @@ class AssistantMessageTimingsDTO:
         """
         if self.reported_draft_acceptance_rate is not None:
             return self.reported_draft_acceptance_rate * 100
-        if self.draft_tokens is None or self.draft_tokens == 0:
-            return None
-        if self.backend != "llama-server" and self.draft_tokens_accepted is None:
-            return None
-        accepted = self.draft_tokens_accepted or 0
-        return (accepted / self.draft_tokens) * 100
+        fraction = acceptance_rate(self.draft_tokens, self.draft_tokens_accepted)
+        return fraction * 100 if fraction is not None else None
 
     @property
     def formatted_acceptance_rate(self) -> str | None:
@@ -181,254 +160,53 @@ def detect_cache_misses(
     return states
 
 
-def parse_llama_server_timings(timings, backend="llama-server", usage=None):
+def parse_timings_from_message(message: dict[str, Any] | None) -> AssistantMessageTimingsDTO | None:
+    """Adapt the loaders' projected reports to the historical viewer's display fields."""
+    if not message or message.get("role") != "assistant":
+        return None
+    report = {key: message[key] for key in ("backend", "usage", "metrics", "timings", "sglext")
+              if key in message}
+    if not any(report.get(key) for key in ("usage", "timings", "sglext")):
+        return None
+    # Some older vLLM records explicitly store null metrics.
+    if report.get("backend") is None and "metrics" in report and report["metrics"] is None:
+        report["metrics"] = {}
+    stats = calculate_report_stats(report)
+    backend = stats.backend
+    inp, out = stats.input, stats.output
+    flat = backend in FLAT_TIMING_BACKENDS
+    if not flat and backend not in ("sglang", "vllm"):
+        return None
+    if flat and not report.get("timings"):
+        return None
+    if not flat and (inp.tokens is None or out.tokens is None):
+        return None
+    draft = out.draft
+    # The flat viewer field counts only newly evaluated input. OpenAI usage
+    # includes cached tokens. Keep cache continuity and context sizes unchanged.
     return AssistantMessageTimingsDTO(
         backend=backend,
-        reasoning_tokens=((usage or {}).get("completion_tokens_details") or {}).get("reasoning_tokens"),
-        prompt_tokens=timings.get("prompt_n", 0),
-        predicted_tokens=timings.get("predicted_n", 0),
-        cached_tokens=timings.get("cache_n"),
-        draft_tokens=timings.get("draft_n"),
-        draft_tokens_accepted=timings.get("draft_n_accepted"),
-        prompt_ms=timings.get("prompt_ms", 0.0),
-        predicted_ms=timings.get("predicted_ms", 0.0),
-        prompt_tokens_per_second=timings.get("prompt_per_second", 0.0),
-        predicted_tokens_per_second=timings.get("predicted_per_second", 0.0),
+        prompt_tokens=(inp.uncached_tokens if flat else inp.tokens) or 0,
+        cached_tokens=inp.cached_tokens,
+        predicted_tokens=out.tokens or 0,
+        reasoning_tokens=out.reasoning_tokens,
+        prompt_ms=(inp.prefill_ms or 0) if flat else 0,
+        predicted_ms=(out.decode_ms or 0) if flat else 0,
+        prompt_tokens_per_second=(inp.tokens_per_second or 0) if flat else 0,
+        predicted_tokens_per_second=(out.tokens_per_second or 0) if flat else 0,
+        estimated_input_tokens_per_second=inp.estimated_tokens_per_second,
+        estimated_decode_tokens_per_second=None if flat else out.tokens_per_second,
+        time_to_first_token_ms=stats.time_to_first_token_ms,
+        queue_time_ms=stats.queue_ms,
+        generation_time_ms=None if flat else out.decode_ms,
+        mean_itl_ms=out.mean_itl_ms,
+        overall_output_tokens_per_second=out.overall_tokens_per_second,
+        draft_tokens=draft.drafted_tokens if draft else None,
+        draft_tokens_accepted=draft.accepted_tokens if draft else None,
+        reported_draft_acceptance_rate=draft.acceptance_rate if draft else None,
+        mean_acceptance_length=draft.mean_accept_length if draft else None,
     )
 
-
-def parse_vllm_message_timings(message):
-
-    # * openai compat `usage`:
-    # https://developers.openai.com/api/reference/resources/completions#(resource)%20completions%20%3E%20(model)%20completion_usage%20%3E%20(schema)
-    # "usage": {
-    #   "prompt_tokens_details": {
-    #     "cached_tokens": 2560,
-    #     "created_cache_tokens": 64
-    #   },
-    #   "completion_tokens_details": {
-    #     "reasoning_tokens": 57
-    #   },
-    #   "completion_tokens": 120,
-    #   "total_tokens": 2794,
-    #   "prompt_tokens": 2674
-    #
-    # * langchain related `usage` format:
-    # TODO add tests of using langchain compatible fields (I just mapped them for now and didn't setup tests)
-    #   "prompt" => "input"
-    #   "completion" => "output"
-    #   "completion_token_details.reasoning_tokens" => "output_token_details.reasoning"
-    #   "prompt_token_details.cached_tokens" => "input_token_details.cache_read"
-    #
-    # "usage": {
-    #   "input_tokens": 1519,
-    #   "output_tokens": 231,
-    #   "total_tokens": 1750,
-    #   "input_token_details": {
-    #     "cache_read": 1024
-    #   },
-    #   "output_token_details": {
-    #     "reasoning": 0
-    #   }
-    # },
-    #
-    # FYI either style can be present and basically has the same fields so use either interchangeably
-
-    metrics = message.get("metrics") or {}
-    speculative = metrics.get("speculative_decoding") or {}
-
-    usage = message.get("usage")
-    # TBH perhaps we should take the first defined object only for usage.. either all openai `usage` or all `langchain_usage`
-    completion_details = usage.get("completion_tokens_details") or usage.get("output_token_details") or {}
-    prompt_details = usage.get("prompt_tokens_details") or usage.get("input_token_details") or {}
-
-    prompt_tokens = usage.get("prompt_tokens")
-    if prompt_tokens is None:
-        # do not elide 0 into None
-        prompt_tokens = usage.get("input_tokens")
-
-    predicted_tokens = usage.get("completion_tokens")
-    if predicted_tokens is None:
-        predicted_tokens = usage.get("output_tokens")
-
-    cached_tokens = prompt_details.get("cached_tokens")
-    if cached_tokens is None:
-        cached_tokens = prompt_details.get("cache_read")
-
-    reasoning_tokens = completion_details.get("reasoning_tokens")
-    if reasoning_tokens is None:
-        reasoning_tokens = completion_details.get("reasoning")
-
-    return AssistantMessageTimingsDTO(
-        backend="vllm",
-        prompt_tokens=prompt_tokens,
-        predicted_tokens=predicted_tokens,
-        cached_tokens=cached_tokens,
-        reasoning_tokens=reasoning_tokens,
-        time_to_first_token_ms=metrics.get("time_to_first_token_ms"),
-        queue_time_ms=metrics.get("queue_time_ms"),
-        generation_time_ms=metrics.get("generation_time_ms"),
-        mean_itl_ms=metrics.get("mean_itl_ms"),
-        overall_output_tokens_per_second=metrics.get("tokens_per_second"),
-        draft_tokens=speculative.get("num_draft_tokens"),
-        draft_tokens_accepted=speculative.get("num_accepted_draft_tokens"),
-        reported_draft_acceptance_rate=speculative.get("draft_acceptance_rate"),
-        mean_acceptance_length=speculative.get("mean_acceptance_length"),
-    )
-
-
-def parse_sglang_message_timings(message):
-    timings = message.get("timings")
-    if not timings or not isinstance(timings, dict):
-        return None
-
-    timings_choices = timings.get("choices")
-    if not isinstance(timings_choices, list):
-        return None
-    # TODO long term use the new calculations in the ChatOpenAICompatible chat model client instead of these
-
-    # Usage can aggregate choices. Per-choice timings describe a single response.
-    choice_timings = timings_choices[0] if len(timings_choices) == 1 and isinstance(timings_choices[0], dict) else {}
-
-    usage = message.get("usage")
-    if not isinstance(usage, dict) and "prompt_tokens" in choice_timings:
-        usage = {"prompt_tokens": choice_timings.get("prompt_tokens"),
-                 "completion_tokens": choice_timings.get("completion_tokens"),
-                 "prompt_tokens_details": {"cached_tokens": choice_timings.get("cached_tokens")},
-                 "reasoning_tokens": choice_timings.get("reasoning_tokens")}
-
-    if not isinstance(usage, dict) or not usage:
-        return None
-
-    if not timings_choices and "sglext" not in message:
-        return None
-
-    sglext = message.get("sglext") or {}
-    spec = choice_timings or sglext.get("spec_tokens_details") or {}
-    def milliseconds(key):
-        value = choice_timings.get(key)
-        return value * 1000 if isinstance(value, (int, float)) and value >= 0 else None
-    ttft = milliseconds("first_token_latency")
-    elapsed = milliseconds("e2e_latency")
-    decode = elapsed - ttft if elapsed is not None and ttft is not None and elapsed >= ttft else None
-    # Multiple choices have distinct speculative stats; don't pick one.
-    if not isinstance(spec, dict):
-        spec = {}
-
-    prompt_details = usage.get("prompt_tokens_details") or {}
-    return AssistantMessageTimingsDTO(
-        backend="sglang", prompt_tokens=usage.get("prompt_tokens") or 0,
-        predicted_tokens=usage.get("completion_tokens") or 0,
-        cached_tokens=prompt_details.get("cached_tokens", choice_timings.get("cached_tokens")),
-        reasoning_tokens=usage.get("reasoning_tokens"),
-        time_to_first_token_ms=ttft, queue_time_ms=milliseconds("queue_time"),
-        generation_time_ms=decode,
-        predicted_tokens_per_second=choice_timings.get("decode_throughput") or 0,
-        mean_itl_ms=(1000 / choice_timings["decode_throughput"]
-                     if (choice_timings.get("decode_throughput") or 0) > 0 else None),
-        overall_output_tokens_per_second=(usage.get("completion_tokens", 0) * 1000 / elapsed
-                                          if elapsed and elapsed > 0 else None),
-        draft_tokens=spec.get("spec_num_proposed_drafts"),
-        draft_tokens_accepted=spec.get("spec_num_correct_drafts"),
-        reported_draft_acceptance_rate=spec.get("spec_accept_rate"),
-        mean_acceptance_length=spec.get("spec_accept_length"),
-    )
-
-
-def parse_timings_from_message(message: dict[str, Any] | None) -> AssistantMessageTimingsDTO | None:
-    if not message:
-        return None
-    if message["role"] != "assistant":
-        return None
-
-    # TODO long term move to record type that contains the message object
-    #   put timing on to the record (not message) object under metadata is fine
-
-    #
-    # links:
-    #   nvim harness - copies timings from last_sse to message in M.copy() in response_metadata.lua#L15-L26
-    #      called here: agents/messages/tx.lua#L137
-    #
-    # timings data:
-    #  * vLLM:
-    #    `usage` and `metrics` (both via stream_options.include_usage)
-    #    nvim harness: ~/repos/github/g0t4/datasets/ask_traces/agents/2026-11/2026-11-24_001/1795500324-trace.json
-    #     .request_body.messages =>
-    #       msg.usage
-    #       msg.metrics
-    #    clanker mode: ~/repos/github/g0t4/datasets/ask_traces/clanker_mode/2026-11/2026-11-23_003/2026-11-23_2254.jsonl
-    #      record.metadata.usage, .metadata.response.token_usage (mostly mirrors usage, is this langchain added?)
-    #      record.metadata.response.metrics
-    #      record.metadata.system_fingerprint (starts w/ vllm)
-    #
-    #  * sglang:
-    #    send true for: stream_options.include_usage, return_timings, return_spec_tokens_details, return_cached_tokens_details
-    #    nvim harness: ~/.local/state/nvim/ask-openai/agents/1795499422-trace.json
-    #     .request_body.messages =>
-    #       msg.usage
-    #       msg.timings.choices[0] - timings/rates
-    #       msg.sglext.spec_tokens_details
-    #     clanker_mode: not setup for multiple backends yet
-    #       TODO
-    #
-    #  * llama-server: `usage` and `timings`
-    #     nvim harness: ~/.local/state/nvim/ask-openai/agents/1794790598-trace.json
-    #       only copying `timings` at this point (IIRC it's there if I wanted to copy it usage too)
-    #     clanker_mode: not setup for multiple backends yet
-    #       TODO
-    #
-    #    vllm's "metrics" https://docs.vllm.ai/en/stable/design/metrics/
-    #       "metrics": {
-    #         "speculative_decoding": {
-    #           "num_spec_steps": 67,
-    #           "num_spec_tokens": 5,
-    #           "num_draft_tokens": 335,
-    #           "mean_acceptance_length": 4.0298507462687,
-    #           "draft_acceptance_rate": 0.60597014925373,
-    #           "num_accepted_draft_tokens": 203,
-    #           "acceptance_histogram": [
-    #             10,
-    #             8,
-    #             6,
-    #             10,
-    #             12,
-    #             21
-    #           ]
-    #         },
-    #         "queue_time_ms": 0.024417000531685,
-    #         "mean_itl_ms": 3.5958748843252,
-    #         "time_to_first_token_ms": 121.27525100368,
-    #         "generation_time_ms": 963.69446899917,
-    #         "tokens_per_second": 247.93318655869
-    #       }
-
-    # FYI in the past `message` was very close to `last_sse`
-    # when we get to JSONL records it will be record.metadata that holds the timings... and that won't be even close to last_sse so lets drop that name
-
-    timings = message.get("timings")
-
-    # * explicit backend (only allow explicit backend to parse timing, else None)
-    # * use backend if captured (historically not always captured, going forward it will be)
-    backend = message.get("backend")
-    if backend in FLAT_TIMING_BACKENDS:
-        return parse_llama_server_timings(timings, backend, message.get("usage")) if timings else None
-    if backend == "vllm":
-        return parse_vllm_message_timings(message)
-    if backend == "sglang":
-        return parse_sglang_message_timings(message)
-
-    # * implicit backend (unique presence of timing fields)
-    # llama-server has timings w/o timings.choices
-    # also llama-server doesn't have sglext
-    is_llama_server_timings = timings and isinstance(timings, dict) and ("choices" not in timings) and ("sglext" not in message)
-    if is_llama_server_timings:
-        return parse_llama_server_timings(timings)
-
-    has_vllm_metrics = "metrics" in message and "usage" in message
-    if has_vllm_metrics:
-        return parse_vllm_message_timings(message)
-
-    return parse_sglang_message_timings(message)
 
 def _humanize_int(value: int) -> str:
     """Format an integer with comma separators for readability.
@@ -526,7 +304,7 @@ def format_stats_line(timings: AssistantMessageTimingsDTO | None, color: str = "
     if timings.draft_tokens is not None and timings.draft_tokens > 0:
         draft_accepted = timings.draft_tokens_accepted or 0
         acceptance_rate = timings.formatted_acceptance_rate
-        if timings.backend != "llama-server" and timings.draft_tokens_accepted is None:
+        if timings.draft_tokens_accepted is None:
             suffix = f", {acceptance_rate} accepted" if acceptance_rate else ""
             lines.append(f"[{color}]  draft: {_humanize_int(timings.draft_tokens)} proposed{suffix}[/]")
         elif acceptance_rate:

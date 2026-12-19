@@ -6,7 +6,7 @@ from .output_split import (
     ratio,
 )
 
-import rich
+from langchain_openai_compatible.stats import acceptance_rate, aggregate_token_rate
 from rich.table import Table
 from .timings import FLAT_TIMING_BACKENDS, AssistantMessageTimingsDTO, detect_cache_misses
 
@@ -59,18 +59,6 @@ def _human_duration(seconds):
     if seconds >= 60:
         return f'{seconds / 60:.1f} min'
     return f'{seconds:.1f} s'
-
-
-def _aggregate_rate(total_tokens, durations_ms):
-    """Average tok/s across the measured turns, if every duration is present."""
-    if not total_tokens or not durations_ms:
-        return None
-    if any(duration is None for duration in durations_ms):
-        return None
-    total_ms = sum(durations_ms)
-    if total_ms <= 0:
-        return None
-    return total_tokens / (total_ms / 1000)
 
 
 def _aggregate_mean_accept_len(entries):
@@ -274,6 +262,7 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
     #
     # initialize:
     total_cached = 0
+    known_cached = known_accepted = True
     total_in = total_out = total_reasoning = total_final = 0
     total_drafted = total_accepted = 0
     show_total_for_in = show_total_for_reasoning = True
@@ -305,15 +294,10 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
 
         # conditionally show output breakdown (reasoning vs final)
         reasoning_count = stats.reasoning_tokens
-        valid_reasoning = reasoning_count is not None
-        reasoning_out_of_bounds = reasoning_count and (reasoning_count < 0 or stats.predicted_tokens < reasoning_count)  # or 0 handles None gracefully
-        if reasoning_out_of_bounds:
-            # PRN if this ever arises we can address it at the time
-            # and for now I want to show the reasoning_count below even if "out of bounds" b/c there is a value returned so we need to show that
-            rich.print(f"[red] UNEXPECTED, reasoning_count is outside of expected bounds: 0 <= {reasoning_count=} <= {stats.predicted_tokens=}[/]")
+        valid_reasoning = reasoning_count is not None and 0 <= reasoning_count <= stats.predicted_tokens
         if show_out_split_columns:
             if valid_reasoning:
-                final_count = stats.predicted_tokens - reasoning_count  # just let it go negative, that's fine if there is an out of bounds
+                final_count = stats.predicted_tokens - reasoning_count
                 if reasoning_count:
                     think_percent = f'{reasoning_count / stats.predicted_tokens * 100:.0f}%' if stats.predicted_tokens else '—'
                     message_row.append(out_cell(_count(reasoning_count) + " " + think_percent))
@@ -334,6 +318,7 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
             if stats.draft_tokens is not None:
                 cell_draft_count = f'{_count(stats.draft_tokens_accepted)}/{_count(stats.draft_tokens)}'
                 total_drafted += stats.draft_tokens or 0
+                known_accepted &= not stats.draft_tokens or stats.draft_tokens_accepted is not None
                 total_accepted += stats.draft_tokens_accepted or 0
                 cell_draft_rate = stats.formatted_acceptance_rate or ''
                 message_row += [dim(cell_draft_count), dim(cell_draft_rate)]
@@ -357,6 +342,7 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
         # running totals
         show_total_for_in &= new_in_tokens is not None
         total_in += new_in_tokens or 0
+        known_cached &= stats.cached_tokens is not None
         total_cached += stats.cached_tokens or 0
         total_out += stats.predicted_tokens
         in_durations.append(input_ms)
@@ -366,11 +352,11 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
     more_than_one = len(entries) > 1
     if more_than_one:
 
-        # overall speeds = token-weighted (== time-weighted) average across the measured turns
-        read_rate = _aggregate_rate(total_in, in_durations)
-        write_rate = _aggregate_rate(total_out, out_durations)
+        read_rate = aggregate_token_rate([e.timings.uncached_prompt_tokens for e in entries], in_durations)
+        write_rate = aggregate_token_rate([e.timings.predicted_tokens for e in entries], out_durations,
+                                          exclude_first=not exact_rates)
 
-        total_for_cached = _count(total_cached)
+        total_for_cached = _count(total_cached if known_cached else None)
         if show_total_for_in:
             total_count_in, total_rate_in = _token_rate(total_in, read_rate, estimated=not exact_rates)
         else:
@@ -394,12 +380,11 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
             total_row.extend([out_cell(total_for_reasoning), out_cell(total_for_final)])
 
         if show_draft_column:
-            if total_drafted:
-                total_acceptance_rate = f"{(total_accepted/total_drafted*100):.0f}%"
-            else:
-                total_acceptance_rate = ''
+            accepted = total_accepted if known_accepted else None
+            fraction = acceptance_rate(total_drafted, accepted)
+            total_acceptance_rate = f"{fraction:.0%}" if fraction is not None else ""
             total_row += [
-                dim(f'{_count(total_accepted)}/{_count(total_drafted)}'),
+                dim(f'{_count(accepted)}/{_count(total_drafted)}'),
                 dim(total_acceptance_rate),
             ]
         if show_mean_accept_len_column:

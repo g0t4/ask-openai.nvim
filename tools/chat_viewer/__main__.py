@@ -694,6 +694,7 @@ def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
         or "usage" in metadata
         or "timings" in response
         or "metrics" in response
+        or "sglext" in response
     )
     if not has_timing_data:
         rich.print("[yellow]no timing data found in record.metadata, cannot find record's timing[/]")
@@ -711,10 +712,9 @@ def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
         raw_message["usage"] = response["usage"]
     elif "usage" in metadata:
         raw_message["usage"] = metadata["usage"]
-    if "metrics" in response:
-        raw_message["metrics"] = response["metrics"]
-    if "timings" in response:
-        raw_message["timings"] = response["timings"]
+    for field in ("metrics", "timings", "sglext"):
+        if field in response:
+            raw_message[field] = response[field]
     return raw_message
 
 

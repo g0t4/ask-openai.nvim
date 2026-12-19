@@ -1,4 +1,3 @@
-import pytest
 from io import StringIO
 import re
 from rich.console import Console
@@ -12,23 +11,22 @@ def strip_markup(text):
     return re.sub(r'\[/?[^\]]*\]', '', text)
 
 
-@pytest.mark.skip(reason="Summary fixtures predate the current timing parser contract")
 def test_vllm_summary_uses_new_input_and_reasoning_split_and_sums_durations():
-    first = parse_timings_from_message({'usage': {'prompt_tokens':1000, 'completion_tokens':100,
+    first = parse_timings_from_message({'role':'assistant','backend':'vllm','usage': {'prompt_tokens':1000, 'completion_tokens':100,
         'prompt_tokens_details':{'cached_tokens':800}, 'completion_tokens_details':{'reasoning_tokens':60}},
         'metrics':{'time_to_first_token_ms':200, 'generation_time_ms':990,
                    'speculative_decoding':{'num_draft_tokens':120,'num_accepted_draft_tokens':60,'mean_acceptance_length':3}}})
-    second = parse_timings_from_message({'usage': {'prompt_tokens':1300, 'completion_tokens':200,
+    second = parse_timings_from_message({'role':'assistant','backend':'vllm','usage': {'prompt_tokens':1300, 'completion_tokens':200,
         'prompt_tokens_details':{'cached_tokens':1100}, 'completion_tokens_details':{'reasoning_tokens':40}},
         'metrics':{'time_to_first_token_ms':100, 'generation_time_ms':1990}})
     table = build_timings_summary([TimingEntry(1, first), TimingEntry(3, second)], 'vllm', expanded=True)
     assert [c.header.replace('\n', ' ') for c in table.columns] == ['cached','','in','','','out',
-        'reasoning','final','draft','','accept len','in','out','']
+        'reasoning','final','draft','','accept len','in','out','','total']
     cells = [list(column._cells) for column in table.columns]
     assert [strip_markup(x) for x in cells[1]] == ['200 @', '200 @', '400 @']   # in count
     assert [strip_markup(x) for x in cells[2]] == ['≈1,000 tok/s', '≈2,000 tok/s', '≈1,333 tok/s']  # in rate
     assert [strip_markup(x) for x in cells[4]] == ['100 @', '200 @', '300 @']   # out count
-    assert [strip_markup(x) for x in cells[5]] == ['≈100 tok/s', '≈100 tok/s', '≈101 tok/s']  # out rate
+    assert [strip_markup(x) for x in cells[5]] == ['≈100 tok/s', '≈100 tok/s', '≈100 tok/s']  # out rate
     assert strip_markup(cells[6][-1]) == '100 33%'  # reasoning
     assert strip_markup(cells[7][-1]) == '200'        # final
     assert strip_markup(cells[8][0]) == '60/120'       # draft count
@@ -37,7 +35,7 @@ def test_vllm_summary_uses_new_input_and_reasoning_split_and_sums_durations():
     assert strip_markup(cells[10][-1]) == '≈3.00'      # overall accept len (estimated; only entry 1 has data)
     assert strip_markup(cells[11][-1]) == '0.30s'      # in duration
     assert strip_markup(cells[12][-1]) == '2.98s'      # out duration
-    assert [strip_markup(x) for x in cells[-1]] == ['#1', '#3', '']
+    assert [strip_markup(x) for x in cells[-2]] == ['#1', '#3', '']
     assert strip_markup(cells[0][-1]) == '1,900'      # cached totals
     for width in [100, 180]:
         output = StringIO()
@@ -47,12 +45,11 @@ def test_vllm_summary_uses_new_input_and_reasoning_split_and_sums_durations():
         assert all(len(line) <= width for line in output.getvalue().splitlines())
 
 
-@pytest.mark.skip(reason="Summary fixtures predate the current timing parser contract")
 def test_llama_and_vllm_cache_continuity_use_the_same_total_input_math():
-    llama = [parse_timings_from_message({'timings':{'cache_n':80,'prompt_n':20,'predicted_n':10}}),
-             parse_timings_from_message({'timings':{'cache_n':100,'prompt_n':20,'predicted_n':5}})]
-    vllm = [parse_timings_from_message({'usage':{'prompt_tokens':100,'completion_tokens':10,'prompt_tokens_details':{'cached_tokens':80}}}),
-            parse_timings_from_message({'usage':{'prompt_tokens':120,'completion_tokens':5,'prompt_tokens_details':{'cached_tokens':100}}})]
+    llama = [parse_timings_from_message({'role':'assistant','timings':{'cache_n':80,'prompt_n':20,'predicted_n':10}}),
+             parse_timings_from_message({'role':'assistant','timings':{'cache_n':100,'prompt_n':20,'predicted_n':5}})]
+    vllm = [parse_timings_from_message({'role':'assistant','backend':'vllm','usage':{'prompt_tokens':100,'completion_tokens':10,'prompt_tokens_details':{'cached_tokens':80}}}),
+            parse_timings_from_message({'role':'assistant','backend':'vllm','usage':{'prompt_tokens':120,'completion_tokens':5,'prompt_tokens_details':{'cached_tokens':100}}})]
     assert detect_cache_misses(llama)[1] == detect_cache_misses(vllm)[1]
     assert detect_cache_misses(vllm)[1].missing_tokens == -10
     assert detect_cache_misses([llama[0], vllm[1]]) == [None, None]
@@ -60,27 +57,24 @@ def test_llama_and_vllm_cache_continuity_use_the_same_total_input_math():
     assert 'reasoning' not in [c.header.replace('\n', ' ') for c in table.columns]
 
 
-@pytest.mark.skip(reason="Summary fixtures predate the current timing parser contract")
 def test_unknown_cache_or_reasoning_does_not_fabricate_new_or_final_counts():
-    stats = parse_timings_from_message({'usage':{'prompt_tokens':100,'completion_tokens':20}})
+    stats = parse_timings_from_message({'role':'assistant','backend':'vllm','usage':{'prompt_tokens':100,'completion_tokens':20}})
     table = build_timings_summary([TimingEntry(1, stats)], 'vllm', expanded=True)
     cells = [list(c._cells) for c in table.columns]
     assert [strip_markup(x) for x in cells[1]] == ['—']   # no new-input count
     assert strip_markup(cells[6][-1]) == ''               # no fabricated reasoning
     assert strip_markup(cells[7][-1]) == ''               # no fabricated final
 
-@pytest.mark.skip(reason="Summary fixtures predate the current timing parser contract")
 def test_zero_reasoning_leaves_reasoning_column_blank():
-    stats = parse_timings_from_message({'usage':{'prompt_tokens':100,'completion_tokens':50,
+    stats = parse_timings_from_message({'role':'assistant','backend':'vllm','usage':{'prompt_tokens':100,'completion_tokens':50,
         'completion_tokens_details':{'reasoning_tokens':0}}})
     table = build_timings_summary([TimingEntry(1, stats)], 'vllm', expanded=True)
     cells = [list(c._cells) for c in table.columns]
     assert strip_markup(cells[6][0]) == ''                # reasoning column blank
     assert strip_markup(cells[7][0]) == '50'              # all output is final
 
-@pytest.mark.skip(reason="Summary fixtures predate the current timing parser contract")
 def test_expanded_only_columns_hidden_by_default():
-    stats = parse_timings_from_message({'usage':{'prompt_tokens':100,'completion_tokens':50,
+    stats = parse_timings_from_message({'role':'assistant','backend':'vllm','usage':{'prompt_tokens':100,'completion_tokens':50,
         'completion_tokens_details':{'reasoning_tokens':20}},
         'metrics':{'speculative_decoding':{'num_draft_tokens':120,'num_accepted_draft_tokens':60,'mean_acceptance_length':3}}})
     # without --all the expanded columns are omitted
@@ -91,13 +85,12 @@ def test_expanded_only_columns_hidden_by_default():
     expanded = build_timings_summary([TimingEntry(1, stats)], 'vllm', expanded=True)
     headers_expanded = [c.header.replace('\n', ' ') for c in expanded.columns]
     assert headers_expanded == ['cached','','in','','','out','reasoning','final',
-        'draft','','accept len','in','out','']
+        'draft','','accept len','in','out','','total']
 
-@pytest.mark.skip(reason="Summary fixtures predate the current timing parser contract")
 def test_overall_mean_accept_len_is_weighted_by_draft_tokens():
-    first = parse_timings_from_message({'usage':{'prompt_tokens':100,'completion_tokens':50},
+    first = parse_timings_from_message({'role':'assistant','backend':'vllm','usage':{'prompt_tokens':100,'completion_tokens':50},
         'metrics':{'speculative_decoding':{'num_draft_tokens':100,'num_accepted_draft_tokens':50,'mean_acceptance_length':2.0}}})
-    second = parse_timings_from_message({'usage':{'prompt_tokens':100,'completion_tokens':50},
+    second = parse_timings_from_message({'role':'assistant','backend':'vllm','usage':{'prompt_tokens':100,'completion_tokens':50},
         'metrics':{'speculative_decoding':{'num_draft_tokens':300,'num_accepted_draft_tokens':150,'mean_acceptance_length':4.0}}})
     table = build_timings_summary([TimingEntry(1, first), TimingEntry(2, second)], 'vllm', expanded=True)
     cells = [list(c._cells) for c in table.columns]
@@ -241,3 +234,14 @@ def test_token_flow_llama_server_total_uses_full_last_prompt():
     assert stats.total_tokens == 1275   # last turn: 1,000 cached + 200 new + 75 out
     assert stats.write_tokens == 125
     assert stats.read_tokens == 1150
+
+
+def test_missing_acceptance_and_cache_are_unknown_in_totals():
+    stats = parse_timings_from_message({
+        "role": "assistant", "usage": {"prompt_tokens": 20, "completion_tokens": 5},
+        "metrics": {"speculative_decoding": {"num_draft_tokens": 10}},
+    })
+    table = build_timings_summary([TimingEntry(1, stats), TimingEntry(2, stats)], "vllm", expanded=True)
+    totals = [strip_markup(list(column._cells)[-1]) for column in table.columns]
+    assert totals[0] == "—"
+    assert totals[8:10] == ["—/20", ""]

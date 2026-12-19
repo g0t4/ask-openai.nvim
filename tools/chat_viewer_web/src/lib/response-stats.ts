@@ -71,8 +71,9 @@ export function normalizeStats(response?: ResponseStats | null) {
   const prompt = t ? t.prompt_n : promptTokens
   const newInput = t ? prompt : cached != null && prompt != null && cached >= 0 && cached <= prompt ? prompt - cached : undefined
   const output = t ? t.predicted_n : completionTokens
-  const spec = sgTiming ?? response.sglext?.spec_tokens_details
-  const sg = spec && !Array.isArray(spec) ? spec : undefined
+  const spec = response.sglext?.spec_tokens_details
+  const sg = choices && choices.length > 1 ? undefined
+    : spec && !Array.isArray(spec) ? { ...sgTiming, ...spec } : sgTiming
   const proposed = t ? t.draft_n : sg ? sg.spec_num_proposed_drafts : m?.speculative_decoding?.num_draft_tokens
   const accepted = t ? t.draft_n_accepted : sg ? sg.spec_num_correct_drafts : m?.speculative_decoding?.num_accepted_draft_tokens
   const acceptanceRate = sg ? sg.spec_accept_rate : m?.speculative_decoding?.draft_acceptance_rate
@@ -83,7 +84,11 @@ export function normalizeStats(response?: ResponseStats | null) {
   const inputMs = t ? t.prompt_ms : ttft
   const outputMs = t ? t.predicted_ms : backend === 'sglang' ? elapsed != null && ttft != null && elapsed >= ttft ? elapsed - ttft : undefined : m?.generation_time_ms
   const inputRate = t ? t.prompt_per_second : newInput != null && newInput > 0 && inputMs != null && inputMs > 0 ? newInput * 1000 / inputMs : undefined
-  const outputRate = t ? t.predicted_per_second : sgTiming?.decode_throughput != null && sgTiming.decode_throughput > 0 ? sgTiming.decode_throughput : output != null && output > 1 && outputMs != null && outputMs > 0 ? (output - 1) * 1000 / outputMs : undefined
+  const outputRate = t ? t.predicted_per_second
+    : sgTiming?.decode_throughput != null && sgTiming.decode_throughput > 0 ? sgTiming.decode_throughput
+    : backend === 'vllm' && m?.mean_itl_ms != null && m.mean_itl_ms > 0 ? 1000 / m.mean_itl_ms
+    : output != null && output > 1 && outputMs != null && outputMs > 0 ? (output - 1) * 1000 / outputMs
+    : undefined
   return { backend, ttft, queueMs, cached, prompt, newInput, output, proposed, accepted, acceptanceRate, inputMs, outputMs, inputRate, outputRate,
     reasoning: reasoningTokens,
     meanAccept: sg ? sg.spec_accept_length : m?.speculative_decoding?.mean_acceptance_length,
