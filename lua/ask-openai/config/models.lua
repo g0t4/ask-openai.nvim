@@ -1,14 +1,14 @@
 local M = {}
 
 -- Configuration keys select endpoints, params, and persisted reasoning settings.
---- @alias ConfigModel "gptoss" | "qwen" | "glm" | "gemma4" | "ds4" | "ds41" | "muse" | "inkling2"
+--- @alias ConfigModel "gptoss" | "qwen" | "glm" | "gemma4" | "ds4" | "ds41" | "glimmer" | "inkling2"
 M.GPTOSS = "gptoss"
 M.QWEN = "qwen"
 M.GLM = "glm"
 M.GEMMA4 = "gemma4"
 M.DEEPSEEK = "ds4"
 M.DEEPSEEK_41 = "ds41"
-M.MUSE = "muse"
+M.MUSE = "glimmer"
 M.INKLING2 = "inkling2"
 
 M.CYCLE = {
@@ -145,7 +145,7 @@ local MODEL_PATTERNS = {
     { pattern = "/DeepSeek%-V4-Flash", abbrev = "ds4" },
     -- vllm deepseek-v4.1-flash setup
     { pattern = "/DeepSeek%-V4.1-Flash", abbrev = "ds4.1" },
-    { pattern = "/Muse%-Glimmer",       abbrev = "muse" },
+    { pattern = "/Muse%-Glimmer",       abbrev = "glimmer" },
     { pattern = "inkling-2-mini",    abbrev = "inkling-2-mini" }, -- TODO shorten?
 }
 
