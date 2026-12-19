@@ -5,12 +5,16 @@ local CursorController = require "ask-openai.predictions.cursor_controller"
 local FIMPerformance = require("ask-openai.predictions.fim_performance")
 local markdown_strip = require("ask-openai.predictions.markdown_strip")
 local edit_alignment = require("ask-openai.predictions.edit_alignment")
-local combined_diff = require("devtools.diff.combined")
+local diff_lines = require("ask-openai.frontends.diff_lines")
 
 ---@class Prediction
 ---@field id integer
 ---@field bufnr integer
 ---@field completion? AccumulatedCompletion
+---@field partial? {buffer: string[], cursor: integer, start: integer, rows: integer, replaced: integer, prefix: string}
+---@field accepted_all? boolean
+---@field rendered_tick? integer
+---@field conceal_window? integer
 ---@field rendered_bytes integer
 ---@field accepted_at_bytes? integer
 ---@field remaining? string -- unaccepted part of the aligned edit at the last accept
@@ -22,12 +26,10 @@ local combined_diff = require("devtools.diff.combined")
 ---@field replace_start_col_base0: integer?  -- buffer col to replace from
 ---@field replace_end_line_base0: integer?   -- buffer line to replace to (exclusive)
 ---@field replace_end_col_base0: integer?    -- buffer col to replace to (exclusive)
----@field trailing_echo_end_line_base0: integer? -- last line of the echoed context (exclusive)
 ---@field _original_conceallevel: integer?   -- saved conceallevel for diff display
 ---@field _original_concealcursor: string?   -- saved concealcursor for diff display
----@field _completion_after_anchor: string[]? -- completion lines from anchor onwards
----@field has_prediction: boolean
----@field extmarks table
+---@field line_edit? EditAligned
+---@field has_prediction boolean
 ---@field abandoned boolean         # user aborted prediction
 ---@field skip_text_changed_from_accept_suggestion boolean
 ---@field failures string[]
@@ -63,7 +65,6 @@ function Prediction.new(params)
         error("YOU MUST PASS BUFFER NUMBER (bufnr) when creating a prediction now")
     end
     self.bufnr = params.bufnr
-    self.extmarks = {}
     self.abandoned = false
     self.skip_text_changed_from_accept_suggestion = false
     self.started_content = false
@@ -84,18 +85,8 @@ end
 
 function Prediction:finalize_prediction()
     self.done = true
-    -- A completion that is only a markdown fence (e.g. an empty code block)
-    -- has no real content, so clear the ghost extmarks (and any reasoning).
-    local text = self:prediction_text()
-    local is_empty = text == ""
-    if not Prediction._is_markdown_buffer(self.bufnr) then
-        is_empty = is_empty or markdown_strip.strip(text) == ""
-    end
-    if is_empty then
-        -- hide reasoning... BTW this should probably be put into fix_fim_and_redraw_extmarks() so we have one way to handle all updates?
-        self:clear_extmarks()
-        -- ? should I add a visual cue to signal that there wasn't a failure?
-    end
+    -- Empty, unaligned and reasoning-only completions have no final edit.
+    if not self.has_prediction and #self.failures == 0 then self:clear_extmarks() end
 end
 
 function Prediction:get_reasoning()
@@ -106,6 +97,7 @@ end
 --- exclude an anchor or echoed context, so it is not simply a raw offset.
 function Prediction:prediction_text()
     local content = self.completion and self.completion.content or ""
+    if self.partial or self.accepted_all then return self.remaining end
     if self.remaining == nil then return content end
     return self.remaining .. content:sub(self.accepted_at_bytes + 1)
 end
@@ -131,79 +123,64 @@ function Prediction._is_markdown_buffer(bufnr)
     return vim.bo[bufnr].filetype == "markdown"
 end
 
+function Prediction:is_verbatim()
+    return (self.completion and self.completion.completion_type == "raw")
+        or Prediction._is_markdown_buffer(self.bufnr)
+end
+
+-- Re-align later chunks against the original context. Otherwise a trailing
+-- anchor arriving after a partial accept becomes literal suggested text.
+local function pending_edit(self, cursor)
+    local progress = self.partial
+    local buffer = progress and progress.buffer or vim.api.nvim_buf_get_lines(self.bufnr, 0, -1, false)
+    local text = markdown_strip.strip_inline_backticks(self.completion and self.completion.content or "")
+    local edit = edit_alignment.align(text, buffer, progress and progress.cursor or cursor.line_base0)
+    if not progress then return edit end
+    self.remaining = ""
+    if not edit or edit.insertion_line_base0 ~= progress.start then return nil end
+
+    local lines = vim.list_slice(edit.insertion_lines, progress.rows + 1)
+    if #lines == 0 or lines[1]:sub(1, #progress.prefix) ~= progress.prefix then return nil end
+    self.remaining = table.concat(lines, "\n"):sub(#progress.prefix + 1)
+    local row = progress.start + progress.rows
+    local old_count = (edit.replace_end_line_base0 or progress.start) - progress.start
+    local pending = math.max(0, old_count - progress.replaced)
+    if progress.prefix ~= "" then pending = pending + 1 end
+    edit.insertion_lines = lines
+    edit.insertion_line_base0 = row
+    edit.replace_start_line_base0 = pending > 0 and row or nil
+    edit.replace_end_line_base0 = pending > 0 and row + pending or nil
+    return edit
+end
+
 function Prediction:fim_fixes()
     local controller = CursorController:new()
     local cursor = controller:get_cursor_position()
 
-    -- * Strip markdown code fences models sometimes wrap completions in
-    --   (```language ... ``` or `...`). Not in markdown files, where the
-    --   fences are the intended content.
-    local is_markdown = Prediction._is_markdown_buffer(self.bufnr)
     self.rendered_bytes = #(self.completion and self.completion.content or "")
-    local prediction_text = self:prediction_text()
-    if not is_markdown then
-        prediction_text = markdown_strip.strip(prediction_text)
-    end
-
-    -- * Align the completion against the buffer using the verbatim-anchor
-    --   contract, extracting the delta and where it inserts. After a partial
-    --   accept the remaining prediction is the raw delta (no anchor), so show
-    --   it directly instead of re-aligning.
-    local edit = nil
-    if not is_markdown and self.remaining == nil then
-        local buffer_lines = vim.api.nvim_buf_get_lines(self.bufnr, 0, -1, false)
-        edit = edit_alignment.align(prediction_text, buffer_lines, cursor.line_base0, cursor.col_base0)
-    end
-
-    if edit then
-        -- Aligned: use the extracted delta and its insertion position.
-        self.insertion_line_base0 = edit.insertion_line_base0
-        self.insertion_col_base0 = edit.insertion_col_base0
-        self.replace_start_line_base0 = edit.replace_start_line_base0
-        self.replace_start_col_base0 = edit.replace_start_col_base0
-        self.replace_end_line_base0 = edit.replace_end_line_base0
-        self.replace_end_col_base0 = edit.replace_end_col_base0
-        self.trailing_echo_end_line_base0 = edit.trailing_echo_end_line_base0
-        self._completion_after_anchor = edit.completion_after_anchor
-        self.first_line = edit.insertion_lines[1] or ""
-        self.rest_of_lines = {}
-        for i = 2, #edit.insertion_lines do
-            table.insert(self.rest_of_lines, edit.insertion_lines[i])
-        end
-        self.has_prediction = #edit.insertion_lines > 0
-    elseif is_markdown or self.remaining ~= nil then
-        -- Show the prediction directly (markdown content, or the remaining delta
-        -- after a partial accept).
-        local lines = edit_alignment.split_lines(prediction_text)
-        self.insertion_line_base0 = nil
-        self.insertion_col_base0 = nil
-        self.replace_start_line_base0 = nil
-        self.replace_start_col_base0 = nil
-        self.replace_end_line_base0 = nil
-        self.replace_end_col_base0 = nil
-        self.trailing_echo_end_line_base0 = nil
-        self._completion_after_anchor = nil
-        self.first_line = lines[1] or ""
-        self.rest_of_lines = {}
-        for i = 2, #lines do
-            table.insert(self.rest_of_lines, lines[i])
-        end
-        self.has_prediction = prediction_text ~= "" and #lines > 0
+    local edit, lines
+    if self.accepted_all then
+        lines = {}
+    elseif self:is_verbatim() then
+        local text = self:prediction_text()
+        lines = text == "" and {} or edit_alignment.split_lines(text)
     else
-        -- Streaming and not yet aligned (the anchor line has not arrived): wait.
-        self.insertion_line_base0 = nil
-        self.insertion_col_base0 = nil
-        self.replace_start_line_base0 = nil
-        self.replace_start_col_base0 = nil
-        self.replace_end_line_base0 = nil
-        self.replace_end_col_base0 = nil
-        self.trailing_echo_end_line_base0 = nil
-        self._completion_after_anchor = nil
-        self.first_line = ""
-        self.rest_of_lines = {}
-        self.has_prediction = false
+        edit = pending_edit(self, cursor)
+        lines = edit and edit.insertion_lines or {}
     end
-
+    self.line_edit = edit
+    self.insertion_line_base0 = edit and edit.insertion_line_base0
+    self.insertion_col_base0 = edit and edit.insertion_col_base0
+    self.replace_start_line_base0 = edit and edit.replace_start_line_base0
+    self.replace_start_col_base0 = edit and edit.replace_start_col_base0
+    self.replace_end_line_base0 = edit and edit.replace_end_line_base0
+    self.replace_end_col_base0 = edit and edit.replace_end_col_base0
+    self.first_line = lines[1] or ""
+    if self.partial then self.first_line = self.first_line:sub(#self.partial.prefix + 1) end
+    self.rest_of_lines = vim.list_slice(lines, 2)
+    self.has_prediction = #lines > 0 or self.replace_end_line_base0 ~= nil
+    if self.partial and self.remaining == "" and self.partial.prefix ~= "" then self.has_prediction = false end
+    self.rendered_tick = vim.api.nvim_buf_get_changedtick(self.bufnr)
     if self.has_prediction then
         self.started_content = true
     end
@@ -211,13 +188,14 @@ function Prediction:fim_fixes()
 end
 
 function Prediction:fix_fim_and_redraw_extmarks()
+    if self.abandoned or vim.api.nvim_get_current_buf() ~= self.bufnr then return end
     self:clear_extmarks()
 
     local controller = CursorController:new()
     local cursor = controller:get_cursor_position()
 
     -- * show failures above the cursorline
-    if self.failures then
+    if #self.failures > 0 then
         -- currently only one failure message but I designed this to handle more than one
         local virt_lines = {}
         for _, failure in ipairs(self.failures) do
@@ -226,7 +204,7 @@ function Prediction:fix_fim_and_redraw_extmarks()
                 table.insert(virt_lines, { { line, HLGroups.EXPLAIN_ERROR } })
             end
         end
-        self.extmarks.failures = vim.api.nvim_buf_set_extmark(
+        vim.api.nvim_buf_set_extmark(
             self.bufnr,
             extmarks_ns_id,
             cursor.line_base0,
@@ -289,124 +267,39 @@ function Prediction:fix_fim_and_redraw_extmarks()
         table.insert(virt_lines, { { line, HLGroups.PREDICTION_TEXT } })
     end
 
-    -- * When we have a replacement span, show a word-level diff of the change
-    --   (like RewritesFrontend does) so the user sees exactly what will change.
-    --   The diff highlights only the added/removed words, not the whole line.
-    if self.replace_start_line_base0 ~= nil and self.replace_end_line_base0 ~= nil then
-        -- The full rewritten area: from the replacement start through the
-        -- trailing echo (if any). This is everything the model's completion
-        -- covers, so we can show the complete new code in the diff.
-        local rewritten_end_line_base0 = self.trailing_echo_end_line_base0
-            or self.replace_end_line_base0
-        local buffer_lines = vim.api.nvim_buf_get_lines(
-            self.bufnr, self.replace_start_line_base0, rewritten_end_line_base0, false)
-        local original_text = table.concat(buffer_lines, "\n")
-
-        -- The new code: the full completion from the anchor onwards (minus the
-        -- anchor line itself, which is before the rewritten area).
-        local new_text
-        if self._completion_after_anchor ~= nil and #self._completion_after_anchor > 0 then
-            -- Drop the anchor line (first element), keep the rest.
-            local new_lines = {}
-            for i = 2, #self._completion_after_anchor do
-                table.insert(new_lines, self._completion_after_anchor[i])
-            end
-            new_text = table.concat(new_lines, "\n")
-        else
-            -- Fallback: use the trimmed delta.
-            new_text = table.concat(self.rest_of_lines, "\n")
-            if self.first_line ~= "" then
-                new_text = self.first_line .. (new_text ~= "" and "\n" .. new_text or "")
-            end
+    if self.line_edit then
+        local row = self.insertion_line_base0
+        if not self.replace_end_line_base0 then
+            -- Attach above the following line, or below the last line at EOF.
+            local eof = row == vim.api.nvim_buf_line_count(self.bufnr)
+            table.insert(virt_lines, 1, { { self.first_line, HLGroups.PREDICTION_TEXT } })
+            vim.api.nvim_buf_set_extmark(self.bufnr, extmarks_ns_id, eof and row - 1 or row, 0,
+                { virt_lines = virt_lines, virt_lines_above = not eof })
+            return
         end
 
-        if original_text ~= "" and new_text ~= "" then
-            local diff = combined_diff.combined_word_diff(original_text, new_text)
-
-            -- Build extmark lines from diff chunks
-            local diff_lines = {}
-            local current_line = {}
-            for _, chunk in ipairs(diff) do
-                local chunk_type = chunk[1]
-                local chunk_text = chunk[2]
-                local hlgroup = nil
-                if chunk_type == "+" then
-                    hlgroup = "diffAdded"
-                elseif chunk_type == "-" then
-                    hlgroup = "diffRemoved"
-                end
-
-                local pieces = vim.split(chunk_text, "\n", { plain = true })
-                for i, piece in ipairs(pieces) do
-                    if #piece > 0 then
-                        table.insert(current_line, { piece, hlgroup })
-                    end
-                    if i < #pieces then
-                        table.insert(diff_lines, current_line)
-                        current_line = {}
-                    end
-                end
-            end
-            if #current_line > 0 then
-                table.insert(diff_lines, current_line)
-            end
-
-            if #diff_lines > 0 then
-                -- * Conceal the original lines in the rewritten area, then show
-                --   the diff on top. This is like RewritesFrontend which removes
-                --   the original lines before showing the diff.
-                --
-                --   NOTE: Use range-based conceal (end_col) instead of
-                --   conceal_lines. conceal_lines hides the ENTIRE line including
-                --   virt_text/virt_lines, which would hide the diff too.
-                if self._original_conceallevel == nil then
-                    self._original_conceallevel = vim.wo.conceallevel
-                    self._original_concealcursor = vim.wo.concealcursor
-                end
-                vim.wo.conceallevel = 2
-                vim.wo.concealcursor = "nvic"
-
-                -- Conceal the text on each line in the rewritten area.
-                local buf_line_count = vim.api.nvim_buf_line_count(self.bufnr)
-                for line_base0 = self.replace_start_line_base0,
-                    math.min(rewritten_end_line_base0 - 1, buf_line_count - 1) do
-                    local line_text = vim.api.nvim_buf_get_lines(
-                        self.bufnr, line_base0, line_base0 + 1, false)[1] or ""
-                    vim.api.nvim_buf_set_extmark(self.bufnr, extmarks_ns_id,
-                        line_base0, 0,
-                        {
-                            end_col = #line_text,
-                            conceal = "",
-                        })
-                end
-
-                -- Show the diff at the first concealed line. The first diff
-                -- line uses virt_text (overlay) so it appears on the concealed
-                -- line; remaining lines use virt_lines.
-                local first_diff_line = table.remove(diff_lines, 1)
-                vim.api.nvim_buf_set_extmark(self.bufnr, extmarks_ns_id,
-                    self.replace_start_line_base0, 0,
-                    {
-                        virt_text = first_diff_line,
-                        virt_lines = diff_lines,
-                        virt_text_pos = "overlay",
-                    })
-                return
-            end
+        -- Diff only the span acceptance replaces. Anchors and unchanged
+        -- context stay visible in the buffer exactly once.
+        local before = vim.api.nvim_buf_get_lines(self.bufnr, row, self.replace_end_line_base0, true)
+        local preview = diff_lines(before, self.line_edit.insertion_lines)
+        self.conceal_window = vim.api.nvim_get_current_win()
+        self._original_conceallevel = vim.wo.conceallevel
+        self._original_concealcursor = vim.wo.concealcursor
+        vim.wo.conceallevel = 2
+        vim.wo.concealcursor = "nvic"
+        for i, original in ipairs(before) do
+            vim.api.nvim_buf_set_extmark(self.bufnr, extmarks_ns_id, row + i - 1, 0, {
+                end_col = #original, conceal = "",
+                virt_text = preview[i], virt_text_pos = "overlay",
+                virt_lines = i == #before and vim.list_slice(preview, i + 1) or nil,
+            })
         end
+        return
     end
 
-    -- * Draw the delta at its insertion position (falls back to the cursor when
-    --   no aligned position is known, e.g. after a partial accept).
-    local display_line_base0 = cursor.line_base0
-    local display_col_base0 = cursor.col_base0
-    if self.insertion_line_base0 ~= nil then
-        display_line_base0 = self.insertion_line_base0
-        display_col_base0 = self.insertion_col_base0 or 0
-    end
-
+    -- Literal FIM and Markdown splices are inline at the cursor.
     local first_line_virt_text = { { self.first_line, HLGroups.PREDICTION_TEXT } }
-    vim.api.nvim_buf_set_extmark(self.bufnr, extmarks_ns_id, display_line_base0, display_col_base0, -- 0-indexed
+    vim.api.nvim_buf_set_extmark(self.bufnr, extmarks_ns_id, cursor.line_base0, cursor.col_base0, -- 0-indexed
         {
             virt_text = first_line_virt_text,
             virt_lines = virt_lines,
@@ -415,28 +308,15 @@ function Prediction:fix_fim_and_redraw_extmarks()
 end
 
 function Prediction:clear_extmarks()
-    vim.api.nvim_buf_clear_namespace(self.bufnr, extmarks_ns_id, 0, -1)
-
-    -- Restore conceal options if we changed them for the diff display.
-    -- The namespace clear above removes the conceal_lines extmarks, so the
-    -- lines become visible again. Restore the window options so the user's
-    -- normal editing experience is unaffected.
-    if self._original_conceallevel ~= nil then
-        vim.wo.conceallevel = self._original_conceallevel
-        vim.wo.concealcursor = self._original_concealcursor
-        self._original_conceallevel = nil
-        self._original_concealcursor = nil
+    if vim.api.nvim_buf_is_valid(self.bufnr) then
+        vim.api.nvim_buf_clear_namespace(self.bufnr, extmarks_ns_id, 0, -1)
     end
-
-    -- Explicitly remove the duplicate prefix highlight if it exists
-    if not self.extmarks then
-        return
+    if self.conceal_window and vim.api.nvim_win_is_valid(self.conceal_window) then
+        local options = vim.wo[self.conceal_window]
+        options.conceallevel = self._original_conceallevel
+        options.concealcursor = self._original_concealcursor
     end
-
-    if self.extmarks.failures then
-        pcall(vim.api.nvim_buf_del_extmark, self.bufnr, extmarks_ns_id, self.extmarks.failures)
-        self.extmarks.failures = nil
-    end
+    self.conceal_window = nil
 end
 
 function Prediction:mark_as_abandoned()
@@ -459,25 +339,10 @@ function Prediction:insert_accepted(insert_lines)
         insert_col_base0 = cursor.col_base0
     end
 
-    if self.replace_start_line_base0 ~= nil and self.replace_end_line_base0 ~= nil then
-        -- * REPLACE: the delta replaces existing buffer lines (the trailing echo
-        --   context is left untouched).
-        --   Use nvim_buf_set_text with end at the last byte of the last line to
-        --   replace so the newline at the end of that line is preserved.
-        local buffer_lines = vim.api.nvim_buf_get_lines(
-            self.bufnr, self.replace_start_line_base0, self.replace_end_line_base0, false)
-        local last_replaced_line = buffer_lines[#buffer_lines] or ""
-        -- The end position must be at the END of the LAST line being replaced,
-        -- not at the start of the line AFTER the replacement (which is the
-        -- exclusive end line). Using (replace_end_line_base0, #last_replaced_line)
-        -- would apply the column to the wrong line and cause "end_col out of
-        -- range" when the next line is shorter than the last replaced line.
-        local last_replaced_line_base0 = math.max(self.replace_start_line_base0, self.replace_end_line_base0 - 1)
-        vim.api.nvim_buf_set_text(
-            self.bufnr,
-            self.replace_start_line_base0, self.replace_start_col_base0 or 0,
-            last_replaced_line_base0, #last_replaced_line,
-            insert_lines)
+    if self.line_edit then
+        vim.api.nvim_buf_set_lines(self.bufnr, insert_line_base0,
+            self.replace_end_line_base0 or insert_line_base0, true, insert_lines)
+        self.line_edit = nil
     else
         -- * INSERT b/c start == end == cursor position! (nothing to replace)
         vim.api.nvim_buf_set_text(
@@ -486,6 +351,10 @@ function Prediction:insert_accepted(insert_lines)
     end
 
     -- * move cursor
+    if #insert_lines == 0 then
+        vim.api.nvim_win_set_cursor(controller.window_id, { insert_line_base0 + 1, 0 })
+        return
+    end
     local new_cursor = controller:calc_new_position(
         { line_base0 = self.replace_start_line_base0 or insert_line_base0,
           col_base0 = self.replace_start_col_base0 or insert_col_base0 },
@@ -499,120 +368,68 @@ function Prediction:insert_accepted(insert_lines)
     self.replace_start_col_base0 = nil
     self.replace_end_line_base0 = nil
     self.replace_end_col_base0 = nil
-    self.trailing_echo_end_line_base0 = nil
 end
 
-local BLANK_LINE = ""
-local function show_remainder(self, remaining)
-    -- Use the last rendered boundary. More bytes may already be in the
-    -- shared completion while the next redraw is still queued.
-    self.accepted_at_bytes = self.rendered_bytes
-    self.remaining = remaining
+function Prediction:can_accept()
+    return self.has_prediction and not self.abandoned and vim.api.nvim_get_current_buf() == self.bufnr
+        and self.rendered_tick == vim.api.nvim_buf_get_changedtick(self.bufnr)
+end
+
+-- Commit only the current row of a line edit. Keep the remaining original
+-- rows in the buffer until they are explicitly accepted.
+local function accept_part(self, word_end)
+    if not self:can_accept() then return end
+    if not word_end and #self.rest_of_lines == 0 then return self:accept_all() end
+
+    local part = self.first_line:sub(1, word_end or -1)
+    if self.line_edit then
+        local row = self.insertion_line_base0
+        local progress = self.partial or {
+            buffer = vim.api.nvim_buf_get_lines(self.bufnr, 0, -1, false),
+            cursor = vim.api.nvim_win_get_cursor(0)[1] - 1,
+            start = row, rows = 0, replaced = 0, prefix = "",
+        }
+        if self.replace_end_line_base0 then
+            if progress.prefix == "" then progress.replaced = progress.replaced + 1 end
+            self.replace_end_line_base0 = row + 1
+        end
+        local accepted = progress.prefix .. part
+        self:insert_accepted({ accepted })
+        if not word_end then progress.rows = progress.rows + 1 end
+        progress.prefix = word_end and accepted or ""
+        self.partial = progress
+    else
+        -- Raw FIM and Markdown are literal splices at the cursor.
+        self:insert_accepted(word_end and { part } or { part, "" })
+        self.accepted_at_bytes = self.rendered_bytes
+        local rest = table.concat(self.rest_of_lines, "\n")
+        if word_end then
+            rest = self.first_line:sub(word_end + 1) .. (#self.rest_of_lines > 0 and "\n" or "") .. rest
+        end
+        self.remaining = rest
+    end
     self:fix_fim_and_redraw_extmarks()
 end
 
 function Prediction:accept_first_line()
-    -- FYI instead of splitting every time... could make a class that buffers into line splits for me! use a table of chunks until hit \n... flush to the next line and start accumulating next line, etc
-    if not self.has_prediction then
-        return
-    end
-
-    -- PRN add integration testing of these buffer/cursor interactions
-
-    -- * insert first line
-    local first_line = self.first_line
-    local insert_lines = { first_line }
-    if #self.rest_of_lines > 0 then
-        -- only wrap a line if there are more lines to accept!
-        insert_lines = { first_line, BLANK_LINE }
-
-        -- BTW the blank line is important...
-        -- - w/o it, you end up eating one line below per accepted line...
-        --   b/c new code is INSERTED into existing (cursor) line
-        -- - so the new blank just adds the next line to insert into (one at a time)
-    end
-
-    self:insert_accepted(insert_lines)
-
-    show_remainder(self, table.concat(self.rest_of_lines, "\n"))
+    accept_part(self)
 end
 
 function Prediction:accept_first_word()
-    if not self.has_prediction then
-        return
-    end
-
-    -- PRN add integration testing of these buffer/cursor interactions
-
-    local first_line = self.first_line
-    local _, word_end = first_line:find("[_%w]+") -- find first word (range)
-    -- log:warn("  word_end", vim.inspect(word_end))
-    local insert_lines = {}
-
-    local one_non_word_remains = word_end == nil
-    local one_word_remains = word_end == #first_line -- word_end == # chars in line ==> full match!
-    local accepts_rest_of_line = one_non_word_remains or one_word_remains
-    if accepts_rest_of_line then
-        -- log:warn("  one_non_word_remains", vim.inspect(one_non_word_remains))
-        -- log:warn("  one_word_remains", vim.inspect(one_word_remains))
-
-        -- FYI TEST SCENARIOS:
-        -- identify one of each:
-        -- 1. non-word: } or {}
-        -- 2. word: end/else
-        -- then, two cases each (to test finishing a line):
-        --   - test accept on last word/non-word at end of line
-        --   A. with no line after (does not insert blank line, right)
-        --   B. with line after, inserts blank and propertly continues to accept on that next line
-        --   redo the gen to get a useful scenario (often can get one word gens on lines that really only would have one word/non-word)
-
-        -- take rest of line
-        local first_word = first_line
-        first_line = ""
-
-        local last_predicted_line = #self.rest_of_lines == 0
-        if last_predicted_line then
-            insert_lines = { first_word }
-        else
-            insert_lines = { first_word, BLANK_LINE }
-        end
-    else
-        -- take next word only (not end of line)
-        local first_word = first_line:sub(1, word_end)
-        first_line = first_line:sub(word_end + 1)
-
-        insert_lines = { first_word }
-    end
-    -- log:warn("  insert_lines", vim.inspect(insert_lines))
-
-    self:insert_accepted(insert_lines)
-
-    local remaining = table.concat(self.rest_of_lines, "\n")
-    if not accepts_rest_of_line then
-        remaining = first_line .. (#self.rest_of_lines > 0 and "\n" or "") .. remaining
-    end
-    show_remainder(self, remaining)
+    if not self:can_accept() then return end
+    local _, word_end = self.first_line:find("[_%w]+")
+    if word_end == #self.first_line then word_end = nil end
+    accept_part(self, word_end)
 end
 
 function Prediction:accept_all()
-    if not self.has_prediction then
-        return
-    end
-
-    local all_lines = { self.first_line, unpack(self.rest_of_lines) }
-    self:insert_accepted(all_lines)
-
-    -- FYI KEY TEST SCENARIO: complete to end of generated text
-    --   * easy b/c no partial accept... whatever the model generates, insert it
-    --   MOVE cursor to end of inserted text:
-    --   - same line as last char
-    --   - no extra blank lines
-
-    show_remainder(self, "")
-
-    -- TODO SIGNAL next prediction when accept all? (and then consider this for other accept types if they are accepting remainder of prediction too (finishing accepting current prediction)
-    --   frontend.ask_for_prediction({ bufnr = self.bufnr })
-    --   FYI can also use Alt+Tab to do this, if I don't want it to be automatic... which is possible I won't like the aggressiveness of back to back predict=>acccept=>predict=>accept...
+    if not self:can_accept() then return end
+    local lines = self.line_edit and self.line_edit.insertion_lines or vim.list_extend({ self.first_line }, self.rest_of_lines)
+    self:insert_accepted(lines)
+    self.partial = nil
+    self.remaining = ""
+    self.accepted_all = true
+    self:fix_fim_and_redraw_extmarks()
 end
 
 return Prediction

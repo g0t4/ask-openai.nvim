@@ -79,6 +79,7 @@ end
 
 ---@param params? PredictionParameters
 function PredictionsFrontend.ask_for_prediction(params)
+    if vim.api.nvim_get_current_buf() ~= params.bufnr then return end
     PredictionsFrontend.cancel_current_prediction(params.bufnr)
 
     if no_predictions() then
@@ -309,9 +310,12 @@ function PredictionsFrontend.cancel_current_prediction(bufnr)
     PredictionsFrontend._set_current_prediction(bufnr, nil)
     this_prediction:mark_as_abandoned()
 
-    vim.schedule(function()
+    -- Clear before another prediction can take over the shared namespace.
+    if vim.in_fast_event() then
+        vim.schedule(function() this_prediction:clear_extmarks() end)
+    else
         this_prediction:clear_extmarks()
-    end)
+    end
 
     -- FYI both this_prediction and request are new with each keystroke
     CurlRequest.terminate(this_prediction.fim_request)
