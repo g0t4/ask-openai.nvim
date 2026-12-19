@@ -173,3 +173,33 @@ describe("Prediction fixed display", function()
         -- Assert: should work without error (no annotation applied)
     end)
 end)
+
+describe("Prediction with a live completion", function()
+    it("keeps the aligned remainder and any unseen suffix across accepts without editing the trace", function()
+        local completion = require("ask-openai.backends.accumulated_completion").new()
+        local wrapped = require("ask-openai.backends.sse_wrapped")
+        local buf = buffers.new_buffer_with_lines({ "def add(x, y):", "" })
+        vim.api.nvim_win_set_cursor(0, { 2, 0 })
+        local pred = Prediction.new({ bufnr = buf })
+        pred.completion = completion
+        local inserted = {}
+        function pred:insert_accepted(lines) table.insert(inserted, lines) end
+
+        local first = "def add(x, y):\n    return x"
+        completion:add_sse(wrapped.new({ content = first }))
+        pred:fim_fixes()
+        -- A raw FIM chunk has arrived but has not been drawn yet.
+        local suffix = " + y\n    # café  "
+        completion:add_sse(wrapped.new({ content = suffix }))
+        pred:accept_first_word()
+        assert.same({ "    return" }, inserted[1])
+        assert.equal(" x" .. suffix, pred:prediction_text())
+        pred:accept_first_line()
+        assert.same({ " x + y", "" }, inserted[2])
+        assert.equal("    # café  ", pred:prediction_text())
+        pred:accept_all()
+        assert.same({ "    # café  " }, inserted[3])
+        assert.equal("", pred:prediction_text())
+        assert.equal(first .. suffix, completion.content)
+    end)
+end)

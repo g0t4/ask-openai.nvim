@@ -10,8 +10,10 @@ local combined_diff = require("devtools.diff.combined")
 ---@class Prediction
 ---@field id integer
 ---@field bufnr integer
----@field prediction string
----@field all_sses SseFieldsResult[]
+---@field completion? AccumulatedCompletion
+---@field rendered_bytes integer
+---@field accepted_at_bytes? integer
+---@field remaining? string -- unaccepted part of the aligned edit at the last accept
 ---@field first_line: string
 ---@field rest_of_lines: string[]
 ---@field insertion_line_base0: integer? -- where the delta inserts (buffer line, 0-indexed)
@@ -31,8 +33,6 @@ local combined_diff = require("devtools.diff.combined")
 ---@field failures string[]
 ---@field done boolean
 ---
----@field has_reasoning boolean
----@field private reasoning_chunks string[]
 ---@field private started_content boolean # once content is shown, don't regress back to reasoning
 ---
 ---@field start_time number
@@ -59,9 +59,6 @@ function Prediction.new(params)
     -- (nanosecond) time based s/b sufficient, esp b/c there should only ever be one prediction at a time.. even if multiple in short time (b/c of keystrokes, there is gonna be 1ms or so between them at most)
     log:info("new PREDICTION id=" .. self.id .. " bufnr=" .. params.bufnr)
 
-    -- FYI AFAICT no timing benefits from using a StringBuffer vs string.__concat... just b/c of my requirement to have full string on every iteration
-    -- see test code: lua/ask-openai/prediction/tests/benchmark/str_concat_vs_buffer.lua
-
     if params.bufnr == nil or params.bufnr == 0 then
         error("YOU MUST PASS BUFFER NUMBER (bufnr) when creating a prediction now")
     end
@@ -69,13 +66,10 @@ function Prediction.new(params)
     self.extmarks = {}
     self.abandoned = false
     self.skip_text_changed_from_accept_suggestion = false
-    self.has_reasoning = false
-    self.reasoning_chunks = {}
     self.started_content = false
     self.start_time = os.time()
     self.performance = FIMPerformance:new()
-    self.prediction = ""
-    self.all_sses = {}
+    self.rendered_bytes = 0
     self.rag_cancel = nil
     self.failures = {}
     self.done = false
@@ -92,9 +86,10 @@ function Prediction:finalize_prediction()
     self.done = true
     -- A completion that is only a markdown fence (e.g. an empty code block)
     -- has no real content, so clear the ghost extmarks (and any reasoning).
-    local is_empty = self.prediction == ""
+    local text = self:prediction_text()
+    local is_empty = text == ""
     if not Prediction._is_markdown_buffer(self.bufnr) then
-        is_empty = is_empty or markdown_strip.strip(self.prediction) == ""
+        is_empty = is_empty or markdown_strip.strip(text) == ""
     end
     if is_empty then
         -- hide reasoning... BTW this should probably be put into fix_fim_and_redraw_extmarks() so we have one way to handle all updates?
@@ -103,25 +98,20 @@ function Prediction:finalize_prediction()
     end
 end
 
----@param sse_fields SseFieldsResult
-function Prediction:add_chunk_sse(sse_fields)
-    table.insert(self.all_sses, sse_fields)
-    if sse_fields.content then
-        self.prediction = self.prediction .. sse_fields.content
-    end
-    if sse_fields.reasoning_content then
-        table.insert(self.reasoning_chunks, sse_fields.reasoning_content)
-        self.has_reasoning = true
-    end
-    self:fix_fim_and_redraw_extmarks()
+function Prediction:get_reasoning()
+    return self.completion and self.completion.reasoning_content or ""
 end
 
-function Prediction:get_reasoning()
-    return table.concat(self.reasoning_chunks, "")
+--- Keep the model output intact for logging. The displayed remainder may
+--- exclude an anchor or echoed context, so it is not simply a raw offset.
+function Prediction:prediction_text()
+    local content = self.completion and self.completion.content or ""
+    if self.remaining == nil then return content end
+    return self.remaining .. content:sub(self.accepted_at_bytes + 1)
 end
 
 function Prediction:any_chunks()
-    return self.prediction and self.prediction ~= ""
+    return self:prediction_text() ~= ""
 end
 
 ---@param text string
@@ -149,7 +139,8 @@ function Prediction:fim_fixes()
     --   (```language ... ``` or `...`). Not in markdown files, where the
     --   fences are the intended content.
     local is_markdown = Prediction._is_markdown_buffer(self.bufnr)
-    local prediction_text = self.prediction
+    self.rendered_bytes = #(self.completion and self.completion.content or "")
+    local prediction_text = self:prediction_text()
     if not is_markdown then
         prediction_text = markdown_strip.strip(prediction_text)
     end
@@ -159,7 +150,7 @@ function Prediction:fim_fixes()
     --   accept the remaining prediction is the raw delta (no anchor), so show
     --   it directly instead of re-aligning.
     local edit = nil
-    if not is_markdown and not self.has_accepts then
+    if not is_markdown and self.remaining == nil then
         local buffer_lines = vim.api.nvim_buf_get_lines(self.bufnr, 0, -1, false)
         edit = edit_alignment.align(prediction_text, buffer_lines, cursor.line_base0, cursor.col_base0)
     end
@@ -180,7 +171,7 @@ function Prediction:fim_fixes()
             table.insert(self.rest_of_lines, edit.insertion_lines[i])
         end
         self.has_prediction = #edit.insertion_lines > 0
-    elseif is_markdown or self.has_accepts then
+    elseif is_markdown or self.remaining ~= nil then
         -- Show the prediction directly (markdown content, or the remaining delta
         -- after a partial accept).
         local lines = edit_alignment.split_lines(prediction_text)
@@ -225,11 +216,6 @@ function Prediction:fix_fim_and_redraw_extmarks()
     local controller = CursorController:new()
     local cursor = controller:get_cursor_position()
 
-    if self.prediction == nil then
-        print("unexpected... prediction is nil?")
-        return
-    end
-
     -- * show failures above the cursorline
     if self.failures then
         -- currently only one failure message but I designed this to handle more than one
@@ -258,7 +244,7 @@ function Prediction:fix_fim_and_redraw_extmarks()
     -- FYI must call before building extmarks (if needed strips duplicate prefix)
     self:fim_fixes()
     if not self.has_prediction then
-        if self.has_accepts then
+        if self.remaining ~= nil then
             -- quick hack to make sure we don't go back to showing reasoning after full accept
             --  TODO fix this to not be so hacky (name wise)
             --     TODO differentiate when fully accepted and just reset at that point!
@@ -269,7 +255,7 @@ function Prediction:fix_fim_and_redraw_extmarks()
             -- a streaming fence-strip momentarily empties the prediction
             return
         end
-        if not self.has_reasoning then
+        if self:get_reasoning() == "" then
             return
         end
         -- * thinking dots
@@ -280,8 +266,6 @@ function Prediction:fix_fim_and_redraw_extmarks()
         -- then in that case I see thinking?
         --  heck maybe model specific + reasoning level (i.e. gptoss off/low do not show, medium/high show)? glm4.7/qwen3.6 show
         local reasoning = self:get_reasoning()
-        -- FYI concat every time is TERRIBLY inefficient, just concat on each token or whenever you want to show part of it
-        --  but O(n) over concat which is O(n) too is O(n^2) and terrible lol
         self.rest_of_lines = split_lines(reasoning)
 
         -- Build reasoning virtual lines with different highlight group
@@ -519,6 +503,14 @@ function Prediction:insert_accepted(insert_lines)
 end
 
 local BLANK_LINE = ""
+local function show_remainder(self, remaining)
+    -- Use the last rendered boundary. More bytes may already be in the
+    -- shared completion while the next redraw is still queued.
+    self.accepted_at_bytes = self.rendered_bytes
+    self.remaining = remaining
+    self:fix_fim_and_redraw_extmarks()
+end
+
 function Prediction:accept_first_line()
     -- FYI instead of splitting every time... could make a class that buffers into line splits for me! use a table of chunks until hit \n... flush to the next line and start accumulating next line, etc
     if not self.has_prediction then
@@ -542,10 +534,7 @@ function Prediction:accept_first_line()
 
     self:insert_accepted(insert_lines)
 
-    -- * update prediction
-    self.prediction = table.concat(self.rest_of_lines, "\n")
-    self.has_accepts = true
-    self:fix_fim_and_redraw_extmarks()
+    show_remainder(self, table.concat(self.rest_of_lines, "\n"))
 end
 
 function Prediction:accept_first_word()
@@ -598,11 +587,11 @@ function Prediction:accept_first_word()
 
     self:insert_accepted(insert_lines)
 
-    -- * update prediction
-    self.prediction = first_line .. "\n" .. table.concat(self.rest_of_lines, "\n")
-    self.has_accepts = true
-    -- FYI I don't need to update the cached values for first_line/rest_of_lines b/c they'll be recomputed in fix_fim_and_redraw_extmarks
-    self:fix_fim_and_redraw_extmarks()
+    local remaining = table.concat(self.rest_of_lines, "\n")
+    if not accepts_rest_of_line then
+        remaining = first_line .. (#self.rest_of_lines > 0 and "\n" or "") .. remaining
+    end
+    show_remainder(self, remaining)
 end
 
 function Prediction:accept_all()
@@ -619,10 +608,7 @@ function Prediction:accept_all()
     --   - same line as last char
     --   - no extra blank lines
 
-    -- * clear prediction
-    self.prediction = "" -- strip all lines from the prediction (and update it)
-    self.has_accepts = true
-    self:fix_fim_and_redraw_extmarks()
+    show_remainder(self, "")
 
     -- TODO SIGNAL next prediction when accept all? (and then consider this for other accept types if they are accepting remainder of prediction too (finishing accepting current prediction)
     --   frontend.ask_for_prediction({ bufnr = self.bufnr })

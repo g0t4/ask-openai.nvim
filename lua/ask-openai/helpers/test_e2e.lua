@@ -82,7 +82,7 @@ function M.wait_for_prediction(bufnr, predictions_frontend, timeout_ms)
         if not current then
             return false
         end
-        return current.prediction ~= nil and current.prediction ~= ""
+        return current.done
     end, timeout_ms, 200)
 
     if success then

@@ -98,7 +98,7 @@ describe("Prediction:fim_fixes markdown fence stripping", function()
             vim.bo[bufnr].filetype = filetype
         end
         local prediction = Prediction.new({ bufnr = bufnr })
-        prediction.prediction = content
+        prediction.completion = { content = content }
         prediction:fim_fixes()
         return prediction
     end

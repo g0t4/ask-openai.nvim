@@ -106,22 +106,22 @@ describe("E2E - FIM predictions", function()
 
         -- * Assert: prediction should have accumulated text
         assert.is_true(
-            #current_prediction.prediction > 0,
+            #current_prediction:prediction_text() > 0,
             "Prediction should contain text. Got empty prediction."
         )
 
         -- -- * Display the prediction for debugging
         -- print("========== PREDICTION RESULT ==========")
-        -- print("  Prediction text: '" .. current_prediction.prediction .. "'")
+        -- print("  Prediction text: '" .. current_prediction:prediction_text() .. "'")
         -- print("  First line: '" .. (current_prediction.first_line or "(none)") .. "'")
         -- print("----------------------------------------------\n")
 
         -- * Assert: prediction should be meaningful code (not just whitespace)
-        local has_code_content = current_prediction.prediction:match("[%w_]") ~= nil
+        local has_code_content = current_prediction:prediction_text():match("[%w_]") ~= nil
         assert.is_true(
             has_code_content,
             "Prediction should contain code content (alphanumeric characters). Got: '"
-            .. current_prediction.prediction .. "'"
+            .. current_prediction:prediction_text() .. "'"
         )
 
         -- Retrieve all extmarks from the buffer, including virtual text and virtual lines.

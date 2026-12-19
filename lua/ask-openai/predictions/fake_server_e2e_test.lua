@@ -111,9 +111,10 @@ describe("E2E - predictions with fake backend (rewrite-style)", function()
             "Prediction did not complete within timeout period"
         )
 
+        assert.is_true(current_prediction.completion == current_prediction.fim_request.curl_accum)
         -- * Assert: prediction should have accumulated text
         assert.is_true(
-            #current_prediction.prediction > 0,
+            #current_prediction:prediction_text() > 0,
             "Prediction should contain text. Got empty prediction."
         )
 
@@ -272,8 +273,8 @@ describe("E2E - predictions with fake backend (rewrite-style)", function()
         vim.bo.buftype = ""
         e2e.set_cursor_base1(2, 1)
 
-        -- * NOTE: no finish_chunk here. Sending a finish chunk with an empty
-        --   prediction would cause finalize_prediction to clear the extmarks.
+        -- Observe the live preview before EOF clears reasoning-only output.
+        fake.set_chunk_delay_ms(150)
         fake.script("thinking", {
             fake.reasoning_chunk("Let me think about the best implementation...", "assistant"),
             fake.reasoning_chunk("I will use a clear variable name."),
@@ -283,15 +284,17 @@ describe("E2E - predictions with fake backend (rewrite-style)", function()
         vim.cmd('startinsert')
         predictions_frontend.ask_for_prediction({ bufnr = bufnr })
 
-        -- * wait for the reasoning to be reflected on the prediction object
+        -- Wait for the scheduled redraw after accumulation.
         local reasoning_seen = e2e.wait_for(function()
             local pred = predictions_frontend._get_current_prediction(bufnr)
-            return pred ~= nil and pred.has_reasoning
+            if not pred or pred:get_reasoning() == "" then return false end
+            local marks = vim.api.nvim_buf_get_extmarks(bufnr, -1, 0, -1, { details = true })
+            return text_of_extmarks(marks):find("Let me think", 1, true) ~= nil
         end, 5000, 50)
         assert.is_true(reasoning_seen, "Reasoning was not seen within timeout period")
 
         local current_prediction = predictions_frontend._get_current_prediction(bufnr)
-        assert.is_true(current_prediction.has_reasoning, "Prediction should have reasoning")
+        assert.is_true(current_prediction:get_reasoning() ~= "", "Prediction should have reasoning")
 
         -- * the reasoning text should be rendered via extmark virt_lines
         local all_ns = -1

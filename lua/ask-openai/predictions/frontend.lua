@@ -1,7 +1,6 @@
 local uv = vim.uv
 local Prediction = require("ask-openai.predictions.prediction")
-local ansi = require("devtools.ansi")
-local SSEWrapped = require("ask-openai.backends.sse_wrapped")
+local logging_tokens = require("ask-openai.logs.tokens")
 local rag_client = require("ask-openai.rag.client")
 local perf = require("ask-openai.perf")
 local log = require("devtools.logs.logger").universal()
@@ -125,56 +124,27 @@ function PredictionsFrontend.ask_for_prediction(params)
             error("Unsupported FIM endpoint: " .. tostring(fim_request.endpoint))
         end
 
+        -- Only probability coloring needs the individual token/probability pairs.
+        local probabilities = logging_tokens.SHOW_PROBABILITIES and {} or nil
+        local redraw_pending = false
+
         ---@type OnParsedSSE
-        local function on_parsed_data_sse(sse_wrapped)
-            local sse_fields = _extract_sse_fields(sse_wrapped)
-            if not sse_fields then return end
-            if (sse_fields.content or "") ~= "" or (sse_fields.reasoning_content or "") ~= "" then
-                this_prediction.performance:token_arrived()
+        local function on_parsed_data_sse(sse_wrapped, completion, content_added, reasoning_added)
+            if this_prediction.abandoned then return end
+            this_prediction.completion = completion
+            if not (content_added or reasoning_added) then return end
+            this_prediction.performance:token_arrived()
+            if probabilities then
+                local fields = _extract_sse_fields(sse_wrapped)
+                if fields then table.insert(probabilities, fields) end
             end
 
-            -- use defer_fn w/ 500ms to reproduce "stuck" predictions
-            -- also found that toggling off the copilot while a prediction is visible, results in a stuck prediction
+            if redraw_pending then return end
+            redraw_pending = true
             vim.schedule(function()
-                if this_prediction.abandoned then
-                    -- DO NOT update prediction text if it's been abandoned!
-                    -- reproduce bug by comment out this check...
-                    -- then set 500ms delay using defer_fn
-                    -- then trigger a prediction and cancel it midway and it'll be stuck!
-                    log:trace(ansi.yellow_bold("skipping on_stdout chunk b/c prediction is abandoned, if you see many of these in a row... that likely means the request wasn't canceled!"))
-                    return
-                end
-
-                if sse_fields.content or sse_fields.reasoning_content then
-                    this_prediction:add_chunk_sse(sse_fields)
-                end
-
-                if sse_fields.done then
-                    this_prediction:finalize_prediction()
-
-                    local logging_tokens = require("ask-openai.logs.tokens")
-                    if logging_tokens.SHOW_PROBABILITIES then
-                        local outputs = logging_tokens.probability_colored_outputs(this_prediction.all_sses)
-
-                        -- Log reasoning with probability coloring if available
-                        if this_prediction.has_reasoning and outputs.reasoning ~= "" then
-                            log:info(ansi.yellow_bold("REASONING:\n"), outputs.reasoning)
-                        end
-
-                        -- Log prediction with probability coloring if available
-                        if outputs.content ~= "" then
-                            log:info(ansi.cyan_bold("PREDICTION:\n"), outputs.content)
-                        else
-                            -- FYI great way to test this, go to a line that is done (i.e. a return) and go into insert mode before the returned variable and it almost always suggests that is EOS (at least with qwen2.5-coder)
-                            log:trace(ansi.yellow_bold("DONE, empty prediction") .. ", done reason: '" .. (sse_fields.finish_reason or "") .. "'")
-
-                            -- TODO real fix for empty response to remove thinking tokens:
-                            -- good test case is to go b/w ends (below) and insert new line (empty) will likely result in a blank eventually (check reasoning too to confirm)
-                            -- FYI might have a similar issue in other spots... maybe parlay this into a final cleanup step?
-                            this_prediction:clear_extmarks()
-                        end
-                    end
-                end
+                redraw_pending = false
+                if this_prediction.abandoned then return end
+                this_prediction:fix_fim_and_redraw_extmarks()
             end)
         end
 
@@ -183,6 +153,16 @@ function PredictionsFrontend.ask_for_prediction(params)
             if this_prediction.abandoned then return end
             this_prediction.performance:overall_done()
             if completion then stats.show_prediction_stats(completion, this_prediction.performance) end
+            -- Drain the last queued redraw before clearing reasoning-only previews.
+            vim.schedule(function()
+                if this_prediction.abandoned then return end
+                this_prediction:finalize_prediction()
+                if probabilities then
+                    local outputs = logging_tokens.probability_colored_outputs(probabilities)
+                    if outputs.reasoning ~= "" then log:info(ansi.yellow_bold("REASONING:\n"), outputs.reasoning) end
+                    if outputs.content ~= "" then log:info(ansi.cyan_bold("PREDICTION:\n"), outputs.content) end
+                end
+            end)
         end
 
         ---@type ExplainError
