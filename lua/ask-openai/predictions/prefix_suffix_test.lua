@@ -51,7 +51,7 @@ describe("get_prefix_suffix", function()
         local prefix = ps_chunk.prefix
         local suffix = ps_chunk.suffix
 
-        -- assert.equal("", prefix) -- TODO FIX FOR new line not expected!
+        assert.equal("", prefix)
         assert.equal("line 1\nline 2\nline 3\nline 4\nline 5", suffix)
     end)
 
@@ -64,19 +64,15 @@ describe("get_prefix_suffix", function()
         local take_lines = 2
         local ps_chunk = ps.get_prefix_suffix_chunk(take_lines)
 
-        -- to make this consistent I probably should make line range take 3 to 7 here
-        --  like with start of doc, which takes 1 to 5
-        --   right now this takes 4 lines only when it s/b 2 on either side of cursor line
-        --   thus in this case all 4 before cursor line so 3 to 7 (5 lines)
         assert.same({
-            prefix = "line 4\nline 5\nline 6\nline ",
-            suffix = "7\n",
+            prefix = "line 3\nline 4\nline 5\nline 6\nline ",
+            suffix = "7",
             cursor_line = {
                 before_cursor = "line ", -- cursor is on the last char of the line, so that would be the number in this case
                 after_cursor = "7", -- cursor is on col_base1==6 => so the 7 is under the cursor (means it is after the cursor, too)
-                few_lines_before = { "line 4", "line 5", "line 6" },
+                few_lines_before = { "line 3", "line 4", "line 5", "line 6" },
             },
-            start_line_base1 = 4,
+            start_line_base1 = 3,
             end_line_base1 = 7,
         }, ps_chunk)
     end)
@@ -214,9 +210,7 @@ describe("determine_line_range", function()
         local buffer_line_count = 100
 
         local start_row_base0, end_row_base0 = ps.determine_line_range_base0(current_row_base0, take_num_lines_each_way, buffer_line_count)
-        -- 5 extra overflow lines from after, 10+5==15
-        -- 95-15==80
-        assert.equal(80, start_row_base0)
+        assert.equal(79, start_row_base0)
         assert.equal(99, end_row_base0)
     end)
 
@@ -226,8 +220,6 @@ describe("determine_line_range", function()
         local buffer_line_count = 100
 
         local start_row_base0, end_row_base0 = ps.determine_line_range_base0(current_row_base0, take_num_lines_each_way, buffer_line_count)
-        -- 5 extra overflow lines from after, 10+5==15
-        -- 95-15==80
         assert.equal(0, start_row_base0)
         assert.equal(20, end_row_base0)
     end)
@@ -238,10 +230,7 @@ describe("determine_line_range", function()
         local buffer_line_count = 100
 
         local start_row_base0, end_row_base0 = ps.determine_line_range_base0(current_row_base0, take_num_lines_each_way, buffer_line_count)
-        -- 5 extra overflow lines from after, 10+5==15
-        -- 95-15==80
-        -- PRN should this be 79 too since the cursor line could be added to prefix too :)... NBD for now
-        assert.equal(80, start_row_base0)
+        assert.equal(79, start_row_base0)
         assert.equal(99, end_row_base0)
     end)
 

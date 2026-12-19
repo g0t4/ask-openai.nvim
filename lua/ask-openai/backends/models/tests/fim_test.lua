@@ -1,11 +1,10 @@
+require("ask-openai.helpers.test_setup").modify_package_path()
 local fim = require("ask-openai.backends.models.fim")
 local qwen = fim.qwen25coder.sentinel_tokens
 local starcoder = fim.starcoder2.sentinel_tokens
 local mellum = fim.mellum.sentinel_tokens
 local PrefixSuffixChunk = require("ask-openai.predictions.prefix_suffix")
 
-local test_setup = require("ask-openai.helpers.test_setup")
-test_setup.modify_package_path()
 local should = require("devtools.tests.should")
 
 describe("qwen2.5-coder", function()
@@ -39,14 +38,7 @@ describe("qwen2.5-coder", function()
 
         -- TODO confirm \n after each file contents? or not?
         --    is it required? otherwise if optional, then it doesn't matter
-        local instructions = [[
-General project code rules:
-- Never add comments to the end of a line.
-- NEVER add TODO comments for me.
-]]
-
         local expected = qwen.REPO_NAME .. "my_repo_name\n" -- TODO confirm if \n after repo name
-            .. qwen.FILE_SEP .. "instructions.txt\n" .. instructions
             .. qwen.FILE_SEP .. "nvim-recent-yanks.txt\nyanks"
             .. qwen.FILE_SEP .. "path/to/current.lua\n"
             .. qwen.FIM_PREFIX .. "foo\nthe\nprefix"

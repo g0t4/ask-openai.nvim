@@ -40,7 +40,7 @@ function PrefixSuffixChunk.determine_line_range_base0(current_row_b0, take_num_l
     local last_row_num_b0 = buffer_line_count - 1
     if take_end_row_b0 > last_row_num_b0 then
         -- end row cannot be after last line!
-        local unused_suffix_rows = take_end_row_b0 - buffer_line_count
+        local unused_suffix_rows = take_end_row_b0 - last_row_num_b0
         take_end_row_b0 = last_row_num_b0
 
         -- unused lines in suffix are added to possible prefix
@@ -94,7 +94,8 @@ function PrefixSuffixChunk.get_prefix_suffix_chunk(take_num_lines_each_way, conf
 
     local lines_before_cursor_line = vim.api.nvim_buf_get_lines(current_bufnr, take_start_row_base0, cursor_line_base0, IGNORE_BOUNDARIES) -- 0indexed, END-EXCLUSIVE
 
-    local prefix_text = table.concat(lines_before_cursor_line, "\n") .. "\n" .. cursor_row_text_before_cursor
+    local prefix_text = table.concat(lines_before_cursor_line, "\n")
+        .. (#lines_before_cursor_line > 0 and "\n" or "") .. cursor_row_text_before_cursor
     local few_lines_before = vim.list_slice(lines_before_cursor_line, #lines_before_cursor_line - 4)
 
     -- * SUFFIX
@@ -111,7 +112,7 @@ function PrefixSuffixChunk.get_prefix_suffix_chunk(take_num_lines_each_way, conf
     )
 
     local suffix_text = cursor_row_text_cursor_plus
-        .. "\n"
+        .. (#lines_after_cursor_line > 0 and "\n" or "")
         .. table.concat(lines_after_cursor_line, "\n")
 
     local ps_chunk = PrefixSuffixChunk:new()
