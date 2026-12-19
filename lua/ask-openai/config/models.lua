@@ -146,6 +146,7 @@ local MODEL_PATTERNS = {
     -- vllm deepseek-v4.1-flash setup
     { pattern = "/DeepSeek%-V4.1-Flash", abbrev = "ds4.1" },
     { pattern = "/Muse%-Glimmer",       abbrev = "glimmer" },
+    { pattern = "glimmer",       abbrev = "glimmer" },
     { pattern = "inkling-2-mini",    abbrev = "inkling-2-mini" }, -- TODO shorten?
 }
 
