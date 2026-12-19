@@ -652,3 +652,16 @@ def test_sglang_final_sse_timings_and_usage():
     assert stats.time_to_first_token_ms is None
     assert stats.estimated_decode_tokens_per_second is None
     assert stats.draft_tokens is None
+
+
+def test_muse_flat_timings_keep_backend_and_count_cached_tokens_once():
+    stats = parse_timings_from_message({
+        "role": "assistant",
+        "backend": "muse-inference",
+        "timings": {"prompt_n": 1, "cache_n": 248, "predicted_n": 8},
+        "usage": {"completion_tokens_details": {"reasoning_tokens": 5}},
+    })
+    assert stats.backend == "muse-inference"
+    assert stats.uncached_prompt_tokens == 1
+    assert stats.input_tokens == 249
+    assert stats.reasoning_tokens == 5

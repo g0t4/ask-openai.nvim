@@ -3,6 +3,22 @@ local metadata = require("ask-openai.backends.response_metadata")
 local SSEWrapped = require("ask-openai.backends.sse_wrapped")
 
 describe("verbatim response metadata", function()
+    it("marks Muse finished only when flat timings arrive and preserves its backend", function()
+        local saved = {}
+        metadata.accumulate_metadata(SSEWrapped.new({ choices = {}, backend = "muse-inference" }), saved)
+        assert.is_nil(saved.metadata.done)
+        assert.is_nil(saved.metadata.finished_at)
+        local final = SSEWrapped.new({ choices = {}, timings = { prompt_n = 3 }, usage = { prompt_tokens = 3 } })
+        metadata.accumulate_metadata(final, saved)
+        assert.is_true(saved.metadata.done)
+        assert.is_not_nil(saved.metadata.finished_at)
+        assert.equals("muse-inference", saved.metadata.backend)
+
+        local legacy = {}
+        metadata.accumulate_metadata(final, legacy)
+        assert.equals("llama-server", legacy.metadata.backend)
+    end)
+
     it("merges SGLang's extension and usage chunks without mutating either", function()
         local sse_with_sglext = {
             choices = {},

@@ -8,7 +8,8 @@ export function optionalMetric(value: number | null | undefined, unit = ''): str
   return value == null ? '—' : `${humanizeFloat(value)}${unit}`
 }
 
-const knownBackends = ['llama-server', 'vllm', 'sglang']
+export const flatTimingBackends = ['llama-server', 'muse-inference']
+const knownBackends = [...flatTimingBackends, 'vllm', 'sglang']
 
 // Traces record the backend that served the response; prefer it over inference.
 // Traces have spelled it both `llama-server` and `llama_server`, so normalize.
@@ -109,7 +110,7 @@ export function formatResponseStats(response?: ResponseStats | null): string[] {
     if (value != null) lines.push(`${label}: ${humanizeInt(value)} tokens`)
   }
   count('cached', s.cached)
-  const rate = (value?: number | null) => value != null && value > 0 ? ` @ ${s.backend === 'llama-server' ? '' : '≈'}${humanizeFloat(value)} tok/s` : ''
+  const rate = (value?: number | null) => value != null && value > 0 ? ` @ ${flatTimingBackends.includes(s.backend) ? '' : '≈'}${humanizeFloat(value)} tok/s` : ''
   const inputLabel = s.newInput == null ? 'in (includes cached)' : 'in'
   const input = s.newInput ?? s.prompt
   if (input != null) lines.push(`${inputLabel}: ${humanizeInt(input)} tokens${rate(s.inputRate)}`)
@@ -120,7 +121,7 @@ export function formatResponseStats(response?: ResponseStats | null): string[] {
   const acceptance = draftAcceptance(response)
   if (acceptance) lines.push(`  draft: ${acceptance}`)
   if (s.meanAccept != null) lines.push(`    mean acceptance length: ${humanizeFloat(s.meanAccept)} tokens`)
-  if (s.inputMs != null && s.backend === 'llama-server') lines.push(`prompt: ${humanizeFloat(s.inputMs)} ms`)
+  if (s.inputMs != null && flatTimingBackends.includes(s.backend)) lines.push(`prompt: ${humanizeFloat(s.inputMs)} ms`)
   if (s.outputMs != null) lines.push(`  decode: ${humanizeFloat(s.outputMs)} ms`)
   if (response.metrics?.mean_itl_ms != null) lines.push(`  mean ITL: ${humanizeFloat(response.metrics.mean_itl_ms)} ms`)
   return lines

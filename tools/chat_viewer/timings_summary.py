@@ -8,7 +8,7 @@ from .output_split import (
 
 import rich
 from rich.table import Table
-from .timings import AssistantMessageTimingsDTO, detect_cache_misses
+from .timings import FLAT_TIMING_BACKENDS, AssistantMessageTimingsDTO, detect_cache_misses
 
 
 @dataclass(frozen=True)
@@ -278,7 +278,7 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
     total_drafted = total_accepted = 0
     show_total_for_in = show_total_for_reasoning = True
     in_durations, out_durations = [], []
-    exact_rates = backend == 'llama-server'
+    exact_rates = backend in FLAT_TIMING_BACKENDS
 
     cache_states = detect_cache_misses([entry.timings for entry in entries])
     for entry, cache in zip(entries, cache_states):

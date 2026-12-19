@@ -1,5 +1,5 @@
 import type { Message } from './types'
-import { normalizeStats, humanizeInt, humanizeFloat } from './response-stats.ts'
+import { flatTimingBackends, normalizeStats, humanizeInt, humanizeFloat } from './response-stats.ts'
 import { ratio, splitOutputTokens, sumOutputSplits, sumUniqueInputTokens, toolCallTokensForMessage } from './output-split.ts'
 
 const count = (n?: number | null) => n == null ? '—' : humanizeInt(n)
@@ -44,7 +44,7 @@ export function timingSummaries(messages: Message[]) {
     if (showMeanAccept) columns.push({ label: 'mean accept len', tint: 'dim' })
     columns.push({ label: 'in duration', tint: 'in' }, { label: 'out duration', tint: 'out' }, { label: '#', tint: null })
 
-    const tokenRate = (n?: number | null, rate?: number | null) => count(n) + (n != null && rate != null && rate > 0 ? ` @ ${backend === 'llama-server' ? '' : '≈'}${humanizeFloat(rate)} tok/s` : '')
+    const tokenRate = (n?: number | null, rate?: number | null) => count(n) + (n != null && rate != null && rate > 0 ? ` @ ${flatTimingBackends.includes(backend) ? '' : '≈'}${humanizeFloat(rate)} tok/s` : '')
     const reasoning = entries.map(({ stats: s }) => s.reasoning != null && s.output != null && s.reasoning >= 0 && s.reasoning <= s.output ? s.reasoning : undefined)
     const finals = entries.map(({ stats: s }, i) => reasoning[i] != null && s.output != null ? s.output - reasoning[i]! : undefined)
     // A turn with no reasoning leaves the split blank rather than shouting a 0

@@ -124,3 +124,10 @@ test('SGLang fields render through the shared stats adapter without fabricated t
   assert.deepEqual(vllmGenerations([{role:'assistant',...response}]), [])
   assert.deepEqual(response, original)
 })
+
+test('Muse retains its backend and flat timing counts', () => {
+  const stats = normalizeStats({ backend: 'muse-inference', timings: { prompt_n: 1, cache_n: 248, predicted_n: 8 } })
+  assert.equal(stats?.backend, 'muse-inference')
+  assert.equal(stats?.newInput, 1)
+  assert.equal(stats?.totalInput, 249)
+})

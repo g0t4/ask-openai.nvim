@@ -15,7 +15,7 @@ function M.accumulate_metadata(sse_wrapped, accumulated_message)
 
     -- ensure metadata exists
     accumulated_message.metadata = accumulated_message.metadata or {}
-    metadata = accumulated_message.metadata
+    local metadata = accumulated_message.metadata
 
     -- * preserve fields
     for _, field in ipairs({ "timings", "usage", "metrics", "sglext", "backend", "model" }) do
@@ -42,21 +42,20 @@ function M.accumulate_metadata(sse_wrapped, accumulated_message)
     local has_sglext = type(metadata.sglext) == "table"
     local has_metrics = type(metadata.metrics) == "table"
 
-    -- * ONLY set backend when done so I don't have to store done too
+    -- Always run inference, even when the first chunk already declared a backend.
+    -- A match also signals that the final stats arrived so we can set done and finished_at.
+    local inferred
     if has_sglext and has_sglang_timings and has_usage then
-        -- FYI must have sglext is enough (our extension)
-        -- OR, timings.choices if we dont have our extension but our extension is going to be the deployment standard going forward so this is less important
-        metadata.backend = "sglang"
-        metadata.done = true
-        metadata.finished_at = time.timestamp_utc_now()
+        inferred = "sglang"
     elseif has_metrics and has_usage then
-        -- FYI system_fingerprint is redundant to check b/c metrics+usage tells us this
-        -- and metadata.system_fingerprint and metadata.system_fingerprint:find("^vllm")
-        metadata.backend = "vllm"
-        metadata.done = true
-        metadata.finished_at = time.timestamp_utc_now()
+        inferred = "vllm"
     elseif has_llama_server_timings and not has_sglext then
-        metadata.backend = "llama-server"
+        -- muse-inference sends the same flat timings. It relies on this branch to
+        -- finish the stream while keeping its explicit metadata.backend below.
+        inferred = "llama-server"
+    end
+    if inferred then
+        metadata.backend = metadata.backend or inferred
         metadata.done = true
         metadata.finished_at = time.timestamp_utc_now()
     end

@@ -1,4 +1,5 @@
 ---@class SSEStats
+---@field backend string?
 ---@field timings table?  -- llama-server timings object (for quick tests)
 ---@field prompt_tokens integer
 ---@field prompt_tokens_per_second number
@@ -42,6 +43,7 @@ function M.parse_llamacpp_stats(sse)
 
     local timings = sse.timings
     local stats = SSEStats:new()
+    stats.backend = sse.backend
 
     -- commented out data is from example SSE
     -- "tokens_predicted": 7,

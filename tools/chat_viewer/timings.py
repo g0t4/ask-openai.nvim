@@ -5,6 +5,9 @@ from typing import Any, Literal
 
 
 
+FLAT_TIMING_BACKENDS = ("llama-server", "muse-inference")
+
+
 @dataclass
 class AssistantMessageTimingsDTO:
     """Parsed timing information from a model inference response."""
@@ -18,7 +21,7 @@ class AssistantMessageTimingsDTO:
     predicted_ms: float = 0.0
     prompt_tokens_per_second: float = 0.0
     predicted_tokens_per_second: float = 0.0
-    backend: Literal["llama-server"] | Literal["vllm"] | Literal["sglang"] = "llama-server"
+    backend: Literal["llama-server", "muse-inference", "vllm", "sglang"] = "llama-server"
     time_to_first_token_ms: float | None = None
     queue_time_ms: float | None = None
     generation_time_ms: float | None = None
@@ -30,7 +33,7 @@ class AssistantMessageTimingsDTO:
 
     @property
     def uncached_prompt_tokens(self) -> int | None:
-        if self.backend == "llama-server":
+        if self.backend in FLAT_TIMING_BACKENDS:
             return self.prompt_tokens
         if self.cached_tokens is None or not 0 <= self.cached_tokens <= self.prompt_tokens:
             return None
@@ -58,7 +61,7 @@ class AssistantMessageTimingsDTO:
     @property
     def input_tokens(self) -> int:
         """vLLM prompt usage includes cached input; llama-server prompt_n does not."""
-        return self.prompt_tokens + ((self.cached_tokens or 0) if self.backend == "llama-server" else 0)
+        return self.prompt_tokens + ((self.cached_tokens or 0) if self.backend in FLAT_TIMING_BACKENDS else 0)
 
     @property
     def context_tokens(self) -> int:
@@ -178,9 +181,10 @@ def detect_cache_misses(
     return states
 
 
-def parse_llama_server_timings(timings):
+def parse_llama_server_timings(timings, backend="llama-server", usage=None):
     return AssistantMessageTimingsDTO(
-        backend = "llama-server", # default, still make it explicit here
+        backend=backend,
+        reasoning_tokens=((usage or {}).get("completion_tokens_details") or {}).get("reasoning_tokens"),
         prompt_tokens=timings.get("prompt_n", 0),
         predicted_tokens=timings.get("predicted_n", 0),
         cached_tokens=timings.get("cache_n"),
@@ -406,8 +410,8 @@ def parse_timings_from_message(message: dict[str, Any] | None) -> AssistantMessa
     # * explicit backend (only allow explicit backend to parse timing, else None)
     # * use backend if captured (historically not always captured, going forward it will be)
     backend = message.get("backend")
-    if backend == "llama-server":
-        return parse_llama_server_timings(timings)
+    if backend in FLAT_TIMING_BACKENDS:
+        return parse_llama_server_timings(timings, backend, message.get("usage")) if timings else None
     if backend == "vllm":
         return parse_vllm_message_timings(message)
     if backend == "sglang":
@@ -515,7 +519,7 @@ def format_stats_line(timings: AssistantMessageTimingsDTO | None, color: str = "
         lines.append(f"[{color}]in: {_humanize_int(timings.prompt_tokens)} @ {_humanize_float(timings.prompt_tokens_per_second)} tok/s[/]")
 
     # Outbound speed
-    if timings.backend == "llama-server" and timings.predicted_tokens_per_second > 0:
+    if timings.backend in FLAT_TIMING_BACKENDS and timings.predicted_tokens_per_second > 0:
         lines.append(f"[{color}]out: {_humanize_int(timings.predicted_tokens)} @ {_humanize_float(timings.predicted_tokens_per_second)} tok/s[/]")
 
     # Draft tokens (speculative decoding / MTP)
