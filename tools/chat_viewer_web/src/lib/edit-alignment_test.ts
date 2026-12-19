@@ -54,11 +54,12 @@ test('an unchanged completion replaces nothing', () => {
   assert.ok(!replacesLines(alignment))
 })
 
-test('an anchor on the cursor line edits mid-line', () => {
+test('a cursor anchor stays outside the edit', () => {
   const alignment = align('    x = 1\n    y = 2\ndef after():', ['    x = 1', 'def after():'], 0, 4)!
   assert.equal(alignment.anchorLine, 0)
-  assert.equal(alignment.insertLine, 0)
-  assert.equal(alignment.insertCol, 4)
+  assert.equal(alignment.insertLine, 1)
+  assert.equal(alignment.insertCol, 0)
+  assert.equal(alignment.replaceEndLine, null)
 })
 
 test('an unaligned completion returns null', () => {
@@ -120,4 +121,18 @@ test('trimming the completion breaks the anchor: indentation is significant', ()
   const trimmed = findEditPrediction(prompt, completion.trim())
   // anchored on "def after():" instead, with an empty delta: looks unchanged
   assert.deepEqual(trimmed?.insertionLines, [])
+})
+
+test('leading echoes and trailing context stay outside the patch', () => {
+  const patch = buildEditPatch(promptWith('    x = 1' + CURSOR_IS_HERE), 'def helper():\n    return 1\n    new  \ndef after():\n')
+  assert.ok(patch)
+  assert.deepEqual(patch.split('\n').slice(3).filter(line => /^[+-]/.test(line)), ['-    x = 1', '+    new  '])
+})
+
+test('adjacent anchors insert and separated anchors delete', () => {
+  const lines = ['a', 'old', 'end']
+  const added = align('a\nnew\nold\nend', lines, 0, 1)!
+  const removed = align('a\nend', lines, 1, 0)!
+  assert.deepEqual([added.insertLine, added.replaceEndLine, added.insertionLines], [1, null, ['new']])
+  assert.deepEqual([removed.insertLine, removed.replaceEndLine, removed.insertionLines], [1, 2, []])
 })

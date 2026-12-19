@@ -63,11 +63,12 @@ def test_unchanged_completion_replaces_nothing():
     assert not alignment.replaces_lines
 
 
-def test_anchor_on_the_cursor_line_edits_mid_line():
+def test_cursor_anchor_stays_outside_the_edit():
     alignment = align("    x = 1\n    y = 2\ndef after():", ["    x = 1", "def after():"], 0, 4)
     assert alignment is not None
     assert alignment.anchor_line == 0
-    assert (alignment.insert_line, alignment.insert_col) == (0, 4)
+    assert (alignment.insert_line, alignment.insert_col) == (1, 0)
+    assert not alignment.replaces_lines
 
 
 def test_unaligned_completion_returns_none():
@@ -120,3 +121,18 @@ def test_build_edit_patch_is_empty_when_the_suggestion_changes_nothing():
 
 def test_build_edit_patch_is_none_without_an_anchor():
     assert build_edit_patch("not a prompt", "whatever") is None
+
+
+def test_leading_echoes_and_trailing_context_stay_outside_the_patch():
+    prompt = prompt_with(f"    x = 1{CURSOR_IS_HERE}")
+    patch = build_edit_patch(prompt, "def helper():\n    return 1\n    new  \ndef after():\n")
+    assert patch is not None
+    assert [line for line in patch.decode().splitlines()[3:] if line.startswith(("-", "+"))] == ["-    x = 1", "+    new  "]
+
+
+def test_adjacent_anchors_insert_and_separated_anchors_delete():
+    lines = ["a", "old", "end"]
+    added = align("a\nnew\nold\nend", lines, 0, 1)
+    removed = align("a\nend", lines, 1, 0)
+    assert added and (added.insert_line, added.replace_end_line, added.insertion_lines) == (1, None, ["new"])
+    assert removed and (removed.insert_line, removed.replace_end_line, removed.insertion_lines) == (1, 2, [])

@@ -43,7 +43,7 @@ class EditAlignment:
 
     insert_line: int
     insert_col: int
-    """Where the edit begins (mid-line when the anchor is the cursor line)."""
+    """First editable row, after the unchanged anchor and leading context."""
 
     replace_end_line: int | None = None
     """Exclusive end of the replaced span; ``None`` means a pure insertion."""
@@ -96,7 +96,7 @@ def find_anchor(completion_lines: list[str], buffer_lines: list[str], cursor_lin
     """
     for index, line in enumerate(completion_lines):
         # Blank lines match everywhere, so they are never useful anchors
-        if line == "":
+        if not line or line.isspace():
             continue
         buffer_line = find_line_in_buffer(line, buffer_lines, cursor_line)
         if buffer_line is not None:
@@ -104,84 +104,49 @@ def find_anchor(completion_lines: list[str], buffer_lines: list[str], cursor_lin
     return None, None
 
 
-def _find_trailing_echoes(delta: list[str], buffer_context: list[str], leading_echoes: int) -> tuple[int, int | None]:
-    """Longest suffix of the delta that repeats a run of buffer lines.
+def trim_repeated_context(delta: list[str], buffer_lines: list[str], anchor_line: int) -> tuple[list[str], int, int | None]:
+    """Return changed lines and absolute start and end rows, matching edit_alignment.lua."""
+    first = anchor_line + 1
+    leading = 0
+    while leading < len(delta) and first < len(buffer_lines) and delta[leading] == buffer_lines[first]:
+        leading += 1
+        first += 1
 
-    Returns the number of echoed lines and where that run starts in
-    ``buffer_context`` (0-based, or ``None`` when nothing echoed).
-    """
-    delta_len = len(delta) - leading_echoes
-    # A trailing newline in the completion is noise, not an echo
-    while delta_len > 0 and delta[leading_echoes + delta_len - 1] == "":
-        delta_len -= 1
-    if delta_len <= 0:
-        return 0, None
-
-    for echo_len in range(delta_len, 0, -1):
-        delta_start = leading_echoes + delta_len - echo_len
-        for context_start in range(len(buffer_context) - echo_len + 1):
-            run = buffer_context[context_start : context_start + echo_len]
-            if delta[delta_start : delta_start + echo_len] == run:
-                return echo_len, context_start
-    return 0, None
-
-
-def trim_repeated_context(delta: list[str], buffer_lines: list[str], anchor_line: int) -> tuple[list[str], int]:
-    """Drop the unchanged lines the model echoed around its edit.
-
-    Returns the trimmed delta and how many leading lines were echoes.
-    """
-    buffer_context = buffer_lines[anchor_line + 1 :]
-    trailing_context = buffer_lines[anchor_line:]
-
-    leading_echoes = 0
-    while (
-        leading_echoes < len(delta)
-        and leading_echoes < len(buffer_context)
-        and delta[leading_echoes] == buffer_context[leading_echoes]
-    ):
-        leading_echoes += 1
-
-    trailing_echoes, echo_start = _find_trailing_echoes(delta, trailing_context, leading_echoes)
-
-    trimmed_end = len(delta)
-    while trimmed_end > leading_echoes and delta[trimmed_end - 1] == "":
-        trimmed_end -= 1
-
-    trimmed = delta[leading_echoes : max(trimmed_end - trailing_echoes, leading_echoes)]
-    return trimmed, echo_start if trailing_echoes else None
+    last = len(delta)
+    while last > leading and delta[last - 1] == "":
+        last -= 1
+    count, stop = 0, None
+    if last > leading and not delta[last - 1].isspace():
+        for row in range(first, min(first + SEARCH_RADIUS_LINES + 1, len(buffer_lines))):
+            for n in range(min(last - leading, len(buffer_lines) - row), count, -1):
+                if delta[last - n:last] == buffer_lines[row:row + n]:
+                    count, stop = n, row
+                    break
+        if not count and delta[last - 1] == buffer_lines[anchor_line]:
+            count = 1
+    finish = last - count if count or last == leading else len(delta)
+    return delta[leading:finish], first, stop
 
 
 def align(completion_text: str, buffer_lines: list[str], cursor_line: int, cursor_col: int) -> EditAlignment | None:
-    """Align a completion against the buffer, or ``None`` when no anchor matched."""
+    """The cursor locates the anchor. The edit itself covers whole lines."""
     completion_lines = strip_fences(split_lines(completion_text))
     anchor_line, anchor_index = find_anchor(completion_lines, buffer_lines, cursor_line)
     if anchor_line is None or anchor_index is None:
         return None
 
-    delta = completion_lines[anchor_index + 1 :]
-    insertion_lines, echo_start = trim_repeated_context(delta, buffer_lines, anchor_line)
-
-    if anchor_line == cursor_line:
-        # The model anchored on the cursor line, so the edit is mid-line there
-        edit_line, edit_col = anchor_line, cursor_col
-    else:
-        edit_line = anchor_line + 1
-        edit_col = cursor_col if anchor_line + 1 == cursor_line else 0
-
-    alignment = EditAlignment(
+    lines, first, stop = trim_repeated_context(completion_lines[anchor_index + 1:], buffer_lines, anchor_line)
+    if stop is None and lines and first == cursor_line and first < len(buffer_lines):
+        if not buffer_lines[first] or buffer_lines[first].isspace():
+            stop = first + 1
+    return EditAlignment(
         anchor_line=anchor_line,
-        insertion_lines=insertion_lines,
-        insert_line=edit_line,
-        insert_col=edit_col,
+        insertion_lines=lines,
+        insert_line=first,
+        insert_col=0,
+        replace_end_line=stop if stop is not None and stop > first else None,
         completion_after_anchor=completion_lines[anchor_index:],
     )
-
-    # The trailing echo tells us where the edit ends in the buffer; an echo that
-    # starts on the anchor itself means nothing was replaced (pure insertion).
-    if echo_start is not None and echo_start > 0:
-        alignment.replace_end_line = anchor_line + echo_start
-    return alignment
 
 
 def extract_cursor_code_block(prompt: str) -> tuple[list[str], int, int] | None:
@@ -244,18 +209,8 @@ def build_edit_patch(prompt: str, completion: str, *, context_lines: int = CONTE
 
     buffer_lines, _cursor_line, _cursor_col = extracted
     edit_start = alignment.insert_line
-    # An echo right after the anchor leaves an empty replaced span: pure insertion
-    replaces_span = alignment.replaces_lines and alignment.replace_end_line > edit_start
-    if replaces_span:
-        # A replacement swaps the span for the suggested lines
-        edit_end = alignment.replace_end_line
-        edited_lines = buffer_lines[:edit_start] + alignment.insertion_lines + buffer_lines[edit_end:]
-    elif alignment.anchor_line == edit_start:
-        # A pure insertion anchored on the cursor line lands after that line
-        # (the mid-line column is an editor detail a line diff cannot show)
-        edited_lines = buffer_lines[: edit_start + 1] + alignment.insertion_lines + buffer_lines[edit_start + 1 :]
-    else:
-        edited_lines = buffer_lines[:edit_start] + alignment.insertion_lines + buffer_lines[edit_start:]
+    edit_end = alignment.replace_end_line if alignment.replace_end_line is not None else edit_start
+    edited_lines = buffer_lines[:edit_start] + alignment.insertion_lines + buffer_lines[edit_end:]
 
     patch_rows = difflib.unified_diff(
         buffer_lines,

@@ -73,76 +73,63 @@ export function findLineInBuffer(line: string, bufferLines: string[], cursorLine
 export function findAnchor(completionLines: string[], bufferLines: string[], cursorLine: number): { anchorLine: number; anchorIndex: number } | null {
   for (const [index, line] of completionLines.entries()) {
     // Blank lines match everywhere, so they are never useful anchors
-    if (line === '') continue
+    if (!/\S/.test(line)) continue
     const anchorLine = findLineInBuffer(line, bufferLines, cursorLine)
     if (anchorLine !== null) return { anchorLine, anchorIndex: index }
   }
   return null
 }
 
-/** Longest suffix of the delta that repeats a run of buffer lines. */
-function findTrailingEchoes(delta: string[], bufferContext: string[], leadingEchoes: number): { echoes: number; start: number | null } {
-  let deltaLength = delta.length - leadingEchoes
-  // A trailing newline in the completion is noise, not an echo
-  while (deltaLength > 0 && delta[leadingEchoes + deltaLength - 1] === '') deltaLength--
-  if (deltaLength <= 0) return { echoes: 0, start: null }
+/** Skip leading echoes before looking for a nearby, non-overlapping suffix. */
+export function trimRepeatedContext(delta: string[], buffer: string[], anchor: number) {
+  let first = anchor + 1
+  let leading = 0
+  while (leading < delta.length && delta[leading] === buffer[first]) {
+    leading++
+    first++
+  }
 
-  for (let echoLength = deltaLength; echoLength > 0; echoLength--) {
-    const deltaStart = leadingEchoes + deltaLength - echoLength
-    for (const contextStart of range(0, bufferContext.length - echoLength + 1)) {
-      const run = bufferContext.slice(contextStart, contextStart + echoLength)
-      if (delta.slice(deltaStart, deltaStart + echoLength).join('\n') === run.join('\n')) return { echoes: echoLength, start: contextStart }
+  let last = delta.length
+  while (last > leading && delta[last - 1] === '') last--
+  let count = 0
+  let stop: number | null = null
+  if (last > leading && /\S/.test(delta[last - 1])) {
+    for (let row = first; row <= first + SEARCH_RADIUS_LINES && row < buffer.length; row++) {
+      for (let n = Math.min(last - leading, buffer.length - row); n > count; n--) {
+        let i = 0
+        while (i < n && delta[last - n + i] === buffer[row + i]) i++
+        if (i === n) {
+          count = n
+          stop = row
+          break
+        }
+      }
     }
+    if (!count && delta[last - 1] === buffer[anchor]) count = 1
   }
-  return { echoes: 0, start: null }
+  const finish = count || last === leading ? last - count : delta.length
+  return { lines: delta.slice(leading, finish), first, stop }
 }
 
-const range = (from: number, to: number) => Array.from({ length: Math.max(to - from, 0) }, (_, index) => from + index)
-
-/** Drop the unchanged lines the model echoed around its edit. */
-export function trimRepeatedContext(delta: string[], bufferLines: string[], anchorLine: number): { lines: string[]; echoStart: number | null } {
-  const bufferContext = bufferLines.slice(anchorLine + 1)
-  const trailingContext = bufferLines.slice(anchorLine)
-
-  let leadingEchoes = 0
-  while (leadingEchoes < delta.length && leadingEchoes < bufferContext.length && delta[leadingEchoes] === bufferContext[leadingEchoes]) {
-    leadingEchoes++
-  }
-
-  const { echoes, start } = findTrailingEchoes(delta, trailingContext, leadingEchoes)
-
-  let trimmedEnd = delta.length
-  while (trimmedEnd > leadingEchoes && delta[trimmedEnd - 1] === '') trimmedEnd--
-
-  return { lines: delta.slice(leadingEchoes, Math.max(trimmedEnd - echoes, leadingEchoes)), echoStart: echoes ? start : null }
-}
-
-/** Align a completion against the buffer, or null when no anchor matched. */
-export function align(completionText: string, bufferLines: string[], cursorLine: number, cursorCol: number): EditAlignment | null {
+/** The cursor locates the anchor. The edit itself covers whole lines. */
+export function align(completionText: string, bufferLines: string[], cursorLine: number, _cursorCol: number): EditAlignment | null {
   const completionLines = stripFences(splitLines(completionText))
   const anchor = findAnchor(completionLines, bufferLines, cursorLine)
   if (!anchor) return null
 
   const delta = completionLines.slice(anchor.anchorIndex + 1)
-  const { lines: insertionLines, echoStart } = trimRepeatedContext(delta, bufferLines, anchor.anchorLine)
-
-  // The model anchored on the cursor line, so the edit is mid-line there
-  const insertLine = anchor.anchorLine === cursorLine ? anchor.anchorLine : anchor.anchorLine + 1
-  const insertCol = insertLine === cursorLine ? cursorCol : 0
-
-  const alignment: EditAlignment = {
+  const { lines, first, stop } = trimRepeatedContext(delta, bufferLines, anchor.anchorLine)
+  const reuseBlank = stop === null && lines.length > 0 && first === cursorLine &&
+    first < bufferLines.length && !/\S/.test(bufferLines[first])
+  const end = reuseBlank ? first + 1 : stop
+  return {
     anchorLine: anchor.anchorLine,
-    insertionLines,
-    insertLine,
-    insertCol,
-    replaceEndLine: null,
+    insertionLines: lines,
+    insertLine: first,
+    insertCol: 0,
+    replaceEndLine: end !== null && end > first ? end : null,
     completionAfterAnchor: completionLines.slice(anchor.anchorIndex)
   }
-
-  // The trailing echo tells us where the edit ends in the buffer; an echo that
-  // starts on the anchor itself means nothing was replaced (pure insertion).
-  if (echoStart !== null && echoStart > 0) alignment.replaceEndLine = anchor.anchorLine + echoStart
-  return alignment
 }
 
 /** Pull the code block holding the cursor marker out of an Edit Predictions prompt. */
@@ -201,27 +188,9 @@ export function buildEditPatch(prompt: string, completion: string, contextLines 
 
   const bufferLines = extracted.bufferLines
   const editStart = alignment.insertLine
-  // An echo right after the anchor leaves an empty replaced span: pure insertion
-  const replacesSpan = alignment.replaceEndLine !== null && alignment.replaceEndLine > editStart
-
-  let oldSpan: string[] = []
-  let contextAfterStart: number
-  let editedLines: string[]
-  if (replacesSpan) {
-    // A replacement swaps the span for the suggested lines
-    const editEnd = alignment.replaceEndLine as number
-    oldSpan = bufferLines.slice(editStart, editEnd)
-    editedLines = [...bufferLines.slice(0, editStart), ...alignment.insertionLines, ...bufferLines.slice(editEnd)]
-    contextAfterStart = editEnd
-  } else if (alignment.anchorLine === editStart) {
-    // A pure insertion anchored on the cursor line lands after that line
-    // (the mid-line column is an editor detail a line diff cannot show)
-    editedLines = [...bufferLines.slice(0, editStart + 1), ...alignment.insertionLines, ...bufferLines.slice(editStart + 1)]
-    contextAfterStart = editStart + 1
-  } else {
-    editedLines = [...bufferLines.slice(0, editStart), ...alignment.insertionLines, ...bufferLines.slice(editStart)]
-    contextAfterStart = editStart
-  }
+  const contextAfterStart = alignment.replaceEndLine ?? editStart
+  const oldSpan = bufferLines.slice(editStart, contextAfterStart)
+  const editedLines = [...bufferLines.slice(0, editStart), ...alignment.insertionLines, ...bufferLines.slice(contextAfterStart)]
 
   const unchanged =
     editedLines.length === bufferLines.length && editedLines.every((line, index) => line === bufferLines[index])
