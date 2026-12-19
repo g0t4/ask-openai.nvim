@@ -1,5 +1,6 @@
 local log = require("devtools.logs.logger").universal()
 local combined = require("devtools.diff.combined")
+local histogram = require("devtools.diff.histogram")
 local ExtmarksSet = require("ask-openai.rewrites.ExtmarksSet")
 local WindowController = require("ask-openai.rewrites.WindowController")
 local inspect = require("devtools.inspect")
@@ -91,9 +92,18 @@ function Displayer:explain_error(selection, new_text)
 end
 
 ---@param selection Selection
-function Displayer:on_response(selection, lines)
-    local lines_text = table.concat(lines, "\n")
-    local diff = combined.combined_word_diff(selection.original_text, lines_text)
+---@param line_diff? boolean
+function Displayer:on_response(selection, lines, line_diff)
+    local diff
+    if line_diff then
+        -- Skip the word-level LCS pass on large changed regions.
+        diff = histogram.diff(vim.split(selection.original_text, "\n"), lines)
+        for _, chunk in ipairs(diff) do
+            chunk[2] = chunk[2] .. "\n"
+        end
+    else
+        diff = combined.combined_word_diff(selection.original_text, table.concat(lines, "\n"))
+    end
 
     local extmark_lines = vim.iter(diff):fold({ {} }, function(accum, chunk)
         if chunk == nil then
@@ -174,10 +184,6 @@ function Displayer:on_response(selection, lines)
         virt_text_pos = 'overlay',
     })
 
-    -- log:info("on_response")
-    -- FYI I noticed this is called once per token when streaming a response... and all entrypoints that create a displayer already call set_keymaps() so we shouldn't need this
-    --  makes me wonder if this is super old (before I had streaming tokens feature added to rewrites)
-    -- self:set_keymaps() --  TODO can I nuke this for good? if no issues then go for in by  2026 August...
 end
 
 function Displayer:accept()

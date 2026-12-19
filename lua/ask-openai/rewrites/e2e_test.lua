@@ -51,29 +51,6 @@ describe("E2E - AskRewrite", function()
         -- Manually set the selection on the frontend
         rewrite_frontend.selection = selection
 
-        -- Clear response and prepare for rewrite
-        rewrite_frontend.response = {
-            accumulated_chunks = "",
-            has_reasoning = false,
-            is_still_thinking = false,
-            performance = require("ask-openai.rewrites.performance"):new(),
-            append_chunk = function(self, chunk, reasoning_chunk)
-                if chunk ~= "" then
-                    self.accumulated_chunks = self.accumulated_chunks .. chunk
-                    self.is_still_thinking = false
-                end
-                if reasoning_chunk ~= "" then
-                    self.has_reasoning = true
-                    self.is_still_thinking = true
-                end
-            end,
-            split_lines = function(self)
-                return rewrite_frontend.strip_md_from_completion(
-                    require("ask-openai.helpers.text").split_lines(self.accumulated_chunks)
-                )
-            end,
-        }
-
         -- Create a displayer manually
         local function accept_rewrite()
             -- no-op for test
@@ -114,13 +91,8 @@ describe("E2E - AskRewrite", function()
 
         -- Feed the simulated SSE response to the frontend
         local sse_wrapped = SSEWrapped.new(simulated_sse)
-        rewrite_frontend.on_parsed_data_sse(sse_wrapped)
-
-        -- * Mirror the real curl path: accumulate, then log the SSE so the trace file is saved
-        local AccumulatedCompletion = require("ask-openai.backends.accumulated_completion")
-        local accum = AccumulatedCompletion.new()
-        accum:add_sse(sse_wrapped)
-        rewrite_frontend.last_request.curl_accum = accum
+        require("ask-openai.backends.curl").publish_sse(rewrite_frontend.last_request, rewrite_frontend, sse_wrapped)
+        assert.is_true(rewrite_frontend.response.completion == rewrite_frontend.last_request.curl_accum)
         local completion_logger = require("ask-openai.logs.completion_logger")
         completion_logger.log_sse_to_request(rewrite_frontend.last_request, rewrite_frontend)
 
@@ -132,7 +104,7 @@ describe("E2E - AskRewrite", function()
         print("\n========== REWRITE RESPONSE ==========")
         print("  Original selection: " .. vim.inspect(selection.original_text))
         print("  Rewritten code: '" .. rewritten_code .. "'")
-        print("  Has reasoning: " .. tostring(response.has_reasoning))
+        print("  Has reasoning: " .. tostring(response.completion.reasoning_content ~= nil))
         print("======================================\n")
 
         -- * Assert: response should contain meaningful content

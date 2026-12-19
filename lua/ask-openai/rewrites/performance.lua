@@ -30,16 +30,16 @@ function RewritePerformance:new()
     return self
 end
 
-function RewritePerformance:token_arrived(chunk, reasoning_chunk)
+function RewritePerformance:token_arrived(content_added, reasoning_added)
     -- PRN I could track status here too (i.e. natural fit to track rag start/done, completion start/thinking/completing/done, etc)
-    if chunk ~= "" then
+    if content_added then
         self.num_deltas_content = self.num_deltas_content + 1
     end
-    if reasoning_chunk ~= "" then
+    if reasoning_added then
         self.num_deltas_reasoning = self.num_deltas_reasoning + 1
     end
 
-    if self.time_to_first_token_ms == nil and (chunk ~= "" or reasoning_chunk ~= "") then
+    if self.time_to_first_token_ms == nil and (content_added or reasoning_added) then
         self.time_to_first_token_ms = get_elapsed_time_in_rounded_ms(self._rewrite_start_time_ns)
     end
 end

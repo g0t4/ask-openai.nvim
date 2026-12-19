@@ -23,7 +23,6 @@ local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
 local RewritePerformance = require("ask-openai.rewrites.performance")
 local perf = require("ask-openai.perf")
 local SSEWrapped = require("ask-openai.backends.sse_wrapped")
-local SSEDeltaWrapped = require("ask-openai.backends.sse_delta_wrapped")
 
 ---@class RewriteFrontend : StreamingFrontend
 local RewriteFrontend = {}
@@ -34,33 +33,13 @@ RewriteFrontend.selection = nil
 
 local function clear_response()
     RewriteFrontend.response = {
-        accumulated_chunks = "",
-        has_reasoning = false,
-        is_still_thinking = false,
+        rendered_bytes = 0,
         start_ns = perf.get_time_in_ns(),
         performance = RewritePerformance:new(),
     }
 
-    function RewriteFrontend.response:append_chunk(chunk, reasoning_chunk)
-        -- log:info("append", vim.inspect(chunk), vim.inspect(reasoning_chunk))
-        assert(chunk ~= nil) -- default ""
-        assert(reasoning_chunk ~= nil) -- default ""
-
-        self.performance:token_arrived(chunk, reasoning_chunk)
-
-        if chunk ~= "" then
-            self.accumulated_chunks = self.accumulated_chunks .. chunk
-            self.is_still_thinking = false -- assume thinking is done when content arrives
-        end
-        if reasoning_chunk ~= "" then
-            -- PRN later I can accumulate it if I want to show it, or log it...
-            self.has_reasoning = true
-            self.is_still_thinking = true
-        end
-    end
-
     function RewriteFrontend.response:split_lines()
-        local lines = text_helpers.split_lines(self.accumulated_chunks)
+        local lines = text_helpers.split_lines(self.completion and self.completion.content or "")
         lines = RewriteFrontend.strip_md_from_completion(lines)
         lines = RewriteFrontend.preserve_new_lines_around(RewriteFrontend.selection.original_text, lines)
         -- TODO look into extra blank line after, happens all the time
@@ -115,71 +94,71 @@ function RewriteFrontend.preserve_new_lines_around(original_code, suggestion_lin
     return suggestion_lines
 end
 
----@alias ExtractGeneratedTextFromChoiceFunction fun(first_choice: table): string, string
+-- Keep token previews cheap for small edits. After a slow frame or a long
+-- rewrite, wait for another line (with a fallback for very long single lines).
+local LINE_PREVIEW_AFTER = 10
+local FRAME_BUDGET_NS = 8 * 1000 * 1000
+local MAX_PENDING_BYTES = 512
+local SLOW_PREVIEW_INTERVAL_NS = 100 * 1000 * 1000
 
----@param endpoint CompletionsEndpoints
----@return ExtractGeneratedTextFromChoiceFunction
-local function get_extract_generated_text_func(endpoint)
-    if endpoint == CompletionsEndpoints.v1_chat_completions then
-        ---@type ExtractGeneratedTextFromChoiceFunction
-        return function(choice)
-            --- * /v1/chat/completions
-            -- NOW I have access to request (url, body.model, etc) to be able to dynamically swap in the right SSE parser!
-            --   I could even add another function that would handle aggregating and transforming the raw response (i.e. for harmony) into aggregate views (i.e. of thinking and final responses), also trigger events that way
-            if choice == nil or choice.delta == nil
-            then
-                return "", ""
-            end
-            local content = choice.delta.content or ""
-            local reasoning = SSEDeltaWrapped.new(choice.delta):reasoning() or ""
-            return content, reasoning
+local function queue_preview(response, displayer, flush)
+    if flush then response.finished = true end
+    if response.preview_pending then return end
+    local content = response.completion.content or ""
+    if flush and #content == response.rendered_bytes and not response.line_diff then return end
+    if not flush and response.next_preview_ns and vim.uv.hrtime() < response.next_preview_ns then return end
+    if not flush and response.batch_by_line and #content - response.rendered_bytes < MAX_PENDING_BYTES
+        and not content:find("\n", response.rendered_bytes + 1, true) then
+        return
+    end
+
+    -- A single read can deliver many events. Split and diff only the latest state.
+    response.preview_pending = true
+    vim.schedule(function()
+        response.preview_pending = false
+        if RewriteFrontend.displayer ~= displayer or RewriteFrontend.response ~= response then return end
+        local latest = response.completion.content or ""
+        if latest == "" then
+            displayer:show_green_preview_text(RewriteFrontend.selection, response.performance:preview_summary())
+            return
         end
-    end
-
-    if endpoint == CompletionsEndpoints.llamacpp_completions then
-        error("NOT YET IMPLEMENTED llama-sever /completions endpoint")
-    end
-
-    error("Not yet implemented: " .. endpoint)
+        local start = vim.uv.hrtime()
+        local lines = response:split_lines()
+        -- EOF upgrades even a queued line preview to the final word diff.
+        displayer:on_response(RewriteFrontend.selection, lines, response.line_diff and not response.finished)
+        response.rendered_bytes = #latest
+        local slow = vim.uv.hrtime() - start >= FRAME_BUDGET_NS
+        if response.next_preview_ns or (slow and response.line_diff) then
+            response.next_preview_ns = start + SLOW_PREVIEW_INTERVAL_NS
+        end
+        response.line_diff = response.line_diff or slow
+        response.batch_by_line = response.batch_by_line or #lines >= LINE_PREVIEW_AFTER or slow
+    end)
 end
 
 ---@type OnParsedSSE
-function RewriteFrontend.on_parsed_data_sse(sse_wrapped)
-    local first_choice = sse_wrapped:first_choice()
-    if first_choice == nil then
-        return
+function RewriteFrontend.on_parsed_data_sse(_, completion, content_added, reasoning_added)
+    local displayer = RewriteFrontend.displayer
+    if not displayer or not RewriteFrontend.last_request or RewriteFrontend.last_request.curl_accum ~= completion then return end
+    local response = RewriteFrontend.response
+    response.completion = completion
+    if not (content_added or reasoning_added) then return end
+    response.performance:token_arrived(content_added, reasoning_added)
+    if content_added or (completion.content or "") == "" then
+        queue_preview(response, displayer, false)
     end
-    local extract_generated_text = get_extract_generated_text_func(RewriteFrontend.last_request.endpoint)
-    local content_chunk, reasoning_chunk = extract_generated_text(first_choice)
-
-    if not RewriteFrontend.displayer then return end -- else after cancel, if get another SSE, boom
-
-    RewriteFrontend.response:append_chunk(content_chunk, reasoning_chunk)
-
-    local lines = RewriteFrontend.response:split_lines()
-
-    if RewriteFrontend.response.is_still_thinking then
-        local preview_lines = RewriteFrontend.response.performance:preview_summary()
-        vim.schedule(function()
-            RewriteFrontend.displayer:show_green_preview_text(RewriteFrontend.selection, preview_lines)
-        end)
-        return
-    end
-
-    vim.schedule(function()
-        -- FYI the diff tool can handle massive changes to many, many lines... not sure what is slowing things down at times w/ llama-server and some bigger requests?
-        --   almost wonder if it is the verbose logging b/c that actually ends up failing (the logs) midway and I never see final messages, (--verbose and --verbose-prompt)
-        RewriteFrontend.displayer:on_response(RewriteFrontend.selection, lines)
-    end)
 end
 
 ---@type OnCurlExitedSuccessfully
 function RewriteFrontend.on_curl_exited_successfully(completion)
     local displayer = RewriteFrontend.displayer
     if not displayer or not completion then return end
-    RewriteFrontend.response.performance:overall_done()
+    local response = RewriteFrontend.response
+    if not RewriteFrontend.last_request or RewriteFrontend.last_request.curl_accum ~= completion then return end
+    if response.completion then queue_preview(response, displayer, true) end
+    response.performance:overall_done()
     local stats = completion:stats()
-    RewriteFrontend.response.performance.stats = stats
+    response.performance.stats = stats
     if not stats then return end
     vim.schedule(function()
         -- The user may already have cancelled, switched buffers or started another rewrite.
@@ -201,8 +180,11 @@ function RewriteFrontend.accept_rewrite()
     RewriteFrontend.stop_streaming = true -- go ahead and stop with whatever has been generated so far
     RewriteFrontend.displayer = nil
 
+    -- Freeze the accepted text before any further events can reach the request.
+    local lines = RewriteFrontend.response:split_lines()
+    local selection = RewriteFrontend.selection
     vim.schedule(function()
-        local lines = RewriteFrontend.response:split_lines()
+        if RewriteFrontend.selection ~= selection then return end
 
         -- log:info("Accepted rewrite (inserted lines, sanitized): ", table.concat(lines, "\n"))
 
@@ -239,11 +221,11 @@ end
 function RewriteFrontend.abort_last_request()
     RewriteFrontend.stop_streaming = true -- HACK to stop streaming simulations too
 
-    if not RewriteFrontend.last_request then
-        return
-    end
-
-    CurlRequest.terminate(RewriteFrontend.last_request)
+    -- Detach before cancellation. A new displayer can be waiting for RAG
+    -- while callbacks from the previous HTTP request are still arriving.
+    local request = RewriteFrontend.last_request
+    RewriteFrontend.last_request = nil
+    CurlRequest.terminate(request)
     if RewriteFrontend.rag_cancel then
         RewriteFrontend.rag_cancel()
     end
@@ -256,9 +238,6 @@ end
 function RewriteFrontend.cleanup_after_cancel()
     RewriteFrontend.abort_last_request()
     RewriteFrontend.displayer = nil
-
-    -- PRN store this in a last_accumulated_chunks / canceled_accumulated_chunks?
-    -- log:info("Cancel rewrite (accumulated_chunks): ", M.accumulated_chunks)
 
     clear_response()
 end
@@ -434,16 +413,14 @@ local function ask_rewrite_command(opts)
 
         RewriteFrontend.response.performance:rag_started()
 
-        -- TODO should abort logic also clear rag_cancel/rag_request_ids?
         this_rag_request_id, rag_cancel = rag_client.context_query_rewrites(user_prompt, code_context, nil, on_rag_response)
         RewriteFrontend.rag_cancel = function()
             log:warn("canceling RAG")
             RewriteFrontend.rag_cancel = nil
-            rag_cancel()
             RewriteFrontend.rag_request_id = nil
+            rag_cancel()
         end
 
-        RewriteFrontend.rag_cancel = rag_cancel
         RewriteFrontend.rag_request_id = this_rag_request_id
     else
         RewriteFrontend.rag_cancel = nil
@@ -462,7 +439,7 @@ local function simulate_streaming_rewrite_command(opts)
     vim.cmd("normal! 0V60jV") -- down 5 lines from current position, 2nd v ends selection ('< and '> marks now have start/end positions)
     vim.cmd("normal! 59k") -- put cursor back before next steps (since I used 5j to move down for end of selection range
     RewriteFrontend.selection = Selection.get_visual_selection_for_current_window()
-    RewriteFrontend.response.accumulated_chunks = ""
+    clear_response()
     RewriteFrontend.stop_streaming = false
     RewriteFrontend.displayer = Displayer:new(RewriteFrontend.accept_rewrite, RewriteFrontend.cleanup_after_cancel)
     RewriteFrontend.displayer:set_keymaps()
@@ -492,8 +469,9 @@ and foo the bar and bbbbbb the foo the bar bar the foobar and foo the bar bar
     local fast_ms = 20
     local slow_ms = 50
 
+    local request = RewriteFrontend.last_request
     local function stream_words(remaining_words)
-        if not remaining_words
+        if request ~= RewriteFrontend.last_request or #remaining_words == 0
             or RewriteFrontend.stop_streaming
         then
             return
@@ -518,7 +496,11 @@ and foo the bar and bbbbbb the foo the bar bar the foobar and foo the bar bar
                 prompt_n = 400,
             }
         end
-        RewriteFrontend.on_parsed_data_sse(SSEWrapped.new(simulated_sse))
+        curl.publish_sse(request, RewriteFrontend, SSEWrapped.new(simulated_sse))
+        if #remaining_words == 0 then
+            RewriteFrontend.on_curl_exited_successfully(request.curl_accum)
+            return
+        end
 
         -- delay and do next
         -- FYI can adjust interval to visually slow down and see what is happening with each chunk, s/b especially helpful with streaming diff
@@ -533,7 +515,7 @@ local function simulate_instant_rewrite_command(opts)
     vim.cmd("normal! 0V6jV") -- down 5 lines from current position, 2nd v ends selection ('< and '> marks now have start/end positions)
     vim.cmd("normal! 5k") -- put cursor back before next steps (since I used 5j to move down for end of selection range
     RewriteFrontend.selection = Selection.get_visual_selection_for_current_window()
-    RewriteFrontend.response.accumulated_chunks = ""
+    clear_response()
     RewriteFrontend.displayer = Displayer:new(RewriteFrontend.accept_rewrite, RewriteFrontend.cleanup_after_cancel)
     RewriteFrontend.displayer:set_keymaps()
 
@@ -548,7 +530,8 @@ local function simulate_instant_rewrite_command(opts)
             prompt_n = 400,
         }
     }
-    RewriteFrontend.on_parsed_data_sse(SSEWrapped.new(simulated_sse))
+    curl.publish_sse(RewriteFrontend.last_request, RewriteFrontend, SSEWrapped.new(simulated_sse))
+    RewriteFrontend.on_curl_exited_successfully(RewriteFrontend.last_request.curl_accum)
 end
 
 ---@type ExplainError

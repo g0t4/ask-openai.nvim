@@ -109,7 +109,7 @@ function M.wait_for_rewrite(rewrite_frontend, timeout_ms)
             return false
         end
         -- Response is done when it has accumulated content and is no longer streaming
-        return response.accumulated_chunks ~= nil and response.accumulated_chunks ~= ""
+        return response.completion ~= nil and (response.completion.content or "") ~= ""
     end, timeout_ms, 200)
 end
 
@@ -117,11 +117,11 @@ end
 --- @param response table The rewrite response object
 --- @return string code The cleaned code without markdown wrappers
 function M.extract_code_from_rewrite(response)
-    if not response or not response.accumulated_chunks then
+    if not response or not response.completion then
         return ""
     end
 
-    local text = response.accumulated_chunks
+    local text = response.completion.content or ""
     -- Strip markdown code block wrappers if present
     text = text:gsub("^```%S*\n", ""):gsub("\n```$", "")
     return text
