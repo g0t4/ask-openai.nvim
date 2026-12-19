@@ -41,6 +41,7 @@ function M.setup()
     require("ask-openai.rag").setup()
     require("ask-openai.voiced").setup()
     require("ask-openai.clankerd").setup()
+    require("ask-openai.focus").setup()
 
     setup_keymaps()
 end
