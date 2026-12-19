@@ -12,12 +12,11 @@ local TxChatMessage = require("ask-openai.agents.messages.tx")
 local files = require("ask-openai.helpers.files")
 local rag_client = require("ask-openai.rag.client")
 local CurlRequest = require("ask-openai.backends.curl_request")
-local human = require("devtools.humanize")
+local stats_display = require("ask-openai.status.completion_stats")
 local tool_router = require("ask-openai.tools.router")
 local model_params = require("ask-openai.agents.models.params")
 local discovery = require("ask-openai.backends.discovery")
 local MessageBuilder = require("ask-openai.rewrites.message_builder")
-local HLGroups = require("ask-openai.hlgroups")
 local harmony = require("ask-openai.backends.models.gptoss.tokenizer").harmony
 local rag_instructions = require("ask-openai.frontends.prompts.rag_instructions")
 local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
@@ -41,8 +40,6 @@ local function clear_response()
         start_ns = perf.get_time_in_ns(),
         performance = RewritePerformance:new(),
     }
-
-    perf.register("rewrite", RewriteFrontend.response.performance)
 
     function RewriteFrontend.response:append_chunk(chunk, reasoning_chunk)
         -- log:info("append", vim.inspect(chunk), vim.inspect(reasoning_chunk))
@@ -176,73 +173,28 @@ function RewriteFrontend.on_parsed_data_sse(sse_wrapped)
     end)
 end
 
----@type OnParsedSSE
-function RewriteFrontend.on_sse_llama_server_timings(sse_wrapped)
-    -- FYI coupled to llama-server timings
-    local sse = sse_wrapped.sse_parsed
-    if sse == nil or sse.timings == nil then
-        return
-    end
-
+---@type OnCurlExitedSuccessfully
+function RewriteFrontend.on_curl_exited_successfully(completion)
+    local displayer = RewriteFrontend.displayer
+    if not displayer or not completion then return end
     RewriteFrontend.response.performance:overall_done()
-
+    local stats = completion:stats()
+    RewriteFrontend.response.performance.stats = stats
+    if not stats then return end
     vim.schedule(function()
-        -- PRN move into displayer where this belongs w/ diff preview
-        local current_cursor_row_1based, _ = unpack(vim.api.nvim_win_get_cursor(0))
-        local current_cursor_row_0based = current_cursor_row_1based - 2
-        if current_cursor_row_0based < 0 then current_cursor_row_0based = 0 end
-
-        -- Build compact timing display: <prompt_n>@<prompt_rate>-><predicted_n>@<predicted_rate>
-        local ingest_display = string.format(
-            "%s@%stok/s",
-            human.comma_delimit(sse.timings.prompt_n),
-            human.format_num(sse.timings.prompt_per_second)
-        )
-        local predicted_display = string.format(
-            "%s@%stok/s",
-            human.comma_delimit(sse.timings.predicted_n),
-            human.format_num(sse.timings.predicted_per_second)
-        )
-
-        -- Use a distinct arrow (⟶) to separate ingest and predicted parts, without coloring the arrow itself
-        local arrow = " ⟶  "
-        local virt_text = {
-            { ingest_display,    HLGroups.STATS_PROMPT },
-            { arrow,             HLGroups.STATS_ARROW },
-            { predicted_display, HLGroups.STATS_PREDICTED },
-        }
-
-        -- Build the virtual text pieces. If a cache count exists we show it **before** the ingest speed,
-        -- using the green STATS_CACHED highlight, then the ingest speed (prompt) itself.
-        local cache_n = sse.timings.cache_n
-        local virt_text = {}
-
-        if type(cache_n) == "number" and cache_n > 0 then
-            table.insert(virt_text, {
-                string.format("%scached", human.comma_delimit(cache_n)),
-                HLGroups.STATS_CACHED,
-            })
-            -- Separator between cached count and ingest speed
-            table.insert(virt_text, { " + ", nil })
-        end
-
-        -- Ingest (prompt) speed
-        table.insert(virt_text, { ingest_display, HLGroups.STATS_PROMPT })
-        -- Arrow separating ingest and predicted sides
-        table.insert(virt_text, { arrow, HLGroups.STATS_ARROW })
-        -- Predicted (output) speed
-        table.insert(virt_text, { predicted_display, HLGroups.STATS_PREDICTED })
-
-        vim.api.nvim_buf_set_extmark(0, RewriteFrontend.displayer.marks.namespace_id, current_cursor_row_0based, 0, {
-            virt_text = virt_text,
+        -- The user may already have cancelled, switched buffers or started another rewrite.
+        if RewriteFrontend.displayer ~= displayer then return end
+        local win, marks = displayer.window.window_id, displayer.marks
+        if not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_buf(win) ~= marks.buffer_number then return end
+        local chunks = stats_display.virtual_text(stats)
+        if #chunks == 0 then return end
+        local row = math.max(0, vim.api.nvim_win_get_cursor(win)[1] - 2)
+        vim.api.nvim_buf_set_extmark(marks.buffer_number, marks.namespace_id, row, 0, {
+            virt_text = chunks,
             virt_text_pos = "eol",
             hl_mode = "combine",
         })
     end)
-end
-
----@type OnCurlExitedSuccessfully
-function RewriteFrontend.on_curl_exited_successfully()
 end
 
 function RewriteFrontend.accept_rewrite()
@@ -323,6 +275,7 @@ local function ask_rewrite_command(opts)
     -- Store selection details for later use
     RewriteFrontend.selection = selection
     clear_response()
+    perf.register("rewrite", RewriteFrontend.response.performance)
     RewriteFrontend.displayer = Displayer:new(RewriteFrontend.accept_rewrite, RewriteFrontend.cleanup_after_cancel)
     RewriteFrontend.displayer:set_keymaps()
 

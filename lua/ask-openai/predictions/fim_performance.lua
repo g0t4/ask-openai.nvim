@@ -14,6 +14,7 @@ local perf = require("ask-openai.perf")
 --   (other states/perf/timing too)
 
 ---@class FIMPerformance
+---@field stats? CompletionStats
 ---@field time_to_first_token_ms? number
 ---@field rag_duration_ms? number
 ---@field total_duration_ms? number

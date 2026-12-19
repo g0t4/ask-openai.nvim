@@ -7,7 +7,6 @@ local perf = require("ask-openai.perf")
 local log = require("devtools.logs.logger").universal()
 require("ask-openai.predictions.prefix_suffix")
 local ps = require("ask-openai.predictions.prefix_suffix")
-local lualine = require('ask-openai.status.lualine')
 local stats = require("ask-openai.predictions.stats")
 local Curl = require("ask-openai.backends.curl")
 local CurlRequest = require("ask-openai.backends.curl_request")
@@ -128,7 +127,11 @@ function PredictionsFrontend.ask_for_prediction(params)
 
         ---@type OnParsedSSE
         local function on_parsed_data_sse(sse_wrapped)
-            this_prediction.performance:token_arrived()
+            local sse_fields = _extract_sse_fields(sse_wrapped)
+            if not sse_fields then return end
+            if (sse_fields.content or "") ~= "" or (sse_fields.reasoning_content or "") ~= "" then
+                this_prediction.performance:token_arrived()
+            end
 
             -- use defer_fn w/ 500ms to reproduce "stuck" predictions
             -- also found that toggling off the copilot while a prediction is visible, results in a stuck prediction
@@ -142,21 +145,12 @@ function PredictionsFrontend.ask_for_prediction(params)
                     return
                 end
 
-                local sse_fields = _extract_sse_fields(sse_wrapped)
-
-                if sse_fields == nil then
-                    -- skip if nil (can happen when SSE.error is defined)
-                    -- or on timings only SSEs at the end of a trace
-                    -- might have seen this at start of trace too (when role is defined but nothing else?)
-                    return
-                end
-
                 if sse_fields.content or sse_fields.reasoning_content then
                     this_prediction:add_chunk_sse(sse_fields)
                 end
 
                 if sse_fields.done then
-                    this_prediction:finalize_prediction() -- FYI alternative is to put this in on_curl_exited_successfully (I left that stubbed out as a reminder)
+                    this_prediction:finalize_prediction()
 
                     local logging_tokens = require("ask-openai.logs.tokens")
                     if logging_tokens.SHOW_PROBABILITIES then
@@ -185,13 +179,10 @@ function PredictionsFrontend.ask_for_prediction(params)
         end
 
         ---@type OnCurlExitedSuccessfully
-        local function on_curl_exited_successfully()
-            -- placeholder, not sure I will even need this
-            --
-            -- -- alternative spot to check for empty prediction, might make more sense here ultimately
-            -- vim.schedule(function()
-            --     this_prediction:finalize_prediction()
-            -- end)
+        local function on_curl_exited_successfully(completion)
+            if this_prediction.abandoned then return end
+            this_prediction.performance:overall_done()
+            if completion then stats.show_prediction_stats(completion, this_prediction.performance) end
         end
 
         ---@type ExplainError
@@ -203,19 +194,11 @@ function PredictionsFrontend.ask_for_prediction(params)
             end)
         end
 
-        ---@type OnParsedSSE
-        local function on_sse_llama_server_timings(sse_wrapped)
-            this_prediction.performance:overall_done()
-            -- TODO! 2026-11-28 pass new accumulate_metadata/AccumulatedCompletion here too instead of last sse and stats
-            stats.show_prediction_stats(sse_wrapped.sse_parsed, this_prediction.performance)
-        end
-
         ---@type StreamingFrontend
         local frontend = {
             on_parsed_data_sse = on_parsed_data_sse,
             on_curl_exited_successfully = on_curl_exited_successfully,
             explain_error = explain_error,
-            on_sse_llama_server_timings = on_sse_llama_server_timings
         }
 
         -- log:info("Curl.spawn(fim)")

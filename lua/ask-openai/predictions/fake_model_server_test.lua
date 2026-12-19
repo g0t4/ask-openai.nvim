@@ -5,6 +5,8 @@ local assert = require("luassert")
 local describe = require("devtools.tests.describe")
 
 local fake = require("ask-openai.predictions.fake_model_server")
+local logger = require("ask-openai.logs.completion_logger")
+local original_save = logger.save_records
 
 --- Build a mock predictions frontend that records received SSE chunks.
 ---@return table frontend, table received_chunks, table state
@@ -16,7 +18,8 @@ local function create_mock_frontend()
         on_parsed_data_sse = function(chunk)
             table.insert(received_chunks, chunk)
         end,
-        on_curl_exited_successfully = function()
+        on_curl_exited_successfully = function(completion)
+            state.completion = completion
             state.completed = true
         end,
         explain_error = function(msg)
@@ -111,17 +114,25 @@ describe("PredictionsFakeModelServer - install/uninstall", function()
     end)
 end)
 
+local function restore_writer()
+    -- Drain scheduled trace writes before restoring the real file writer.
+    local drained = false
+    vim.schedule(function() drained = true end)
+    vim.wait(500, function() return drained end)
+    logger.save_records = original_save
+    fake.uninstall()
+end
+
 describe("PredictionsFakeModelServer - spawn with synchronous delivery", function()
     before_each(function()
+        logger.save_records = function() end
         fake.uninstall()
         fake.reset()
         fake.clear_scripts()
         fake.set_async_delivery(false)
     end)
 
-    after_each(function()
-        fake.uninstall()
-    end)
+    after_each(restore_writer)
 
     it("delivers all scripted chunks synchronously and fires completion", function()
         fake.install()
@@ -136,13 +147,31 @@ describe("PredictionsFakeModelServer - spawn with synchronous delivery", functio
         local request = { body = {} }
         fake.spawn(request, frontend)
 
-        assert.are.same(3, #received_chunks, "should receive 3 chunks")
+        assert.are.same(4, #received_chunks, "three chunks and trailing timings")
+        assert.equals(550, state.completion:stats().total_tokens)
         assert.is_true(state.completed, "completion should fire")
         assert.are.same(1, fake.get_request_count(), "request count should be 1")
         assert.is_true(request.body.stream, "request.body.stream should be true")
 
         local first = received_chunks[1]
-        assert.are.same("def add(x, y):", first.choices[1].delta.content)
+        assert.are.same("def add(x, y):", first.sse_parsed.choices[1].delta.content)
+    end)
+
+    it("returns one vLLM completion including late usage without injecting flat timings", function()
+        fake.install()
+        fake.script("vllm", {
+            fake.content_chunk("  answer", "assistant"),
+            fake.finish_chunk("stop"),
+            { choices = {}, metrics = { generation_time_ms = 100 } },
+            { choices = {}, usage = { prompt_tokens = 20, completion_tokens = 11 } },
+        })
+        fake.use_script("vllm")
+        local frontend, chunks, state = create_mock_frontend()
+        fake.spawn({ body = {} }, frontend)
+        assert.equals(4, #chunks)
+        assert.equals("  answer", state.completion.content)
+        assert.is_nil(state.completion.metadata.timings)
+        assert.equals(100, state.completion:stats().output.tokens_per_second)
     end)
 
     it("uses a default response when no script is selected", function()
@@ -151,15 +180,16 @@ describe("PredictionsFakeModelServer - spawn with synchronous delivery", functio
         local frontend, received_chunks, state = create_mock_frontend()
         fake.spawn({ body = {} }, frontend)
 
-        assert.are.same(2, #received_chunks, "default response should have 2 chunks")
+        assert.are.same(3, #received_chunks, "default response includes trailing timings")
         assert.is_true(state.completed, "completion should fire")
         local first = received_chunks[1]
-        assert.are.same("    # fake default prediction", first.choices[1].delta.content)
+        assert.are.same("    # fake default prediction", first.sse_parsed.choices[1].delta.content)
     end)
 end)
 
 describe("PredictionsFakeModelServer - spawn with asynchronous delivery", function()
     before_each(function()
+        logger.save_records = function() end
         fake.uninstall()
         fake.reset()
         fake.clear_scripts()
@@ -167,9 +197,7 @@ describe("PredictionsFakeModelServer - spawn with asynchronous delivery", functi
         fake.set_chunk_delay_ms(1)
     end)
 
-    after_each(function()
-        fake.uninstall()
-    end)
+    after_each(restore_writer)
 
     it("delivers all chunks asynchronously and fires completion", function()
         fake.install()
@@ -187,7 +215,7 @@ describe("PredictionsFakeModelServer - spawn with asynchronous delivery", functi
         end, 10)
 
         assert.is_true(ok, "completion should fire within timeout")
-        assert.are.same(2, #received_chunks, "should receive all 2 chunks")
+        assert.are.same(3, #received_chunks, "two chunks and trailing timings")
         assert.is_true(state.completed, "completion should fire")
     end)
 end)

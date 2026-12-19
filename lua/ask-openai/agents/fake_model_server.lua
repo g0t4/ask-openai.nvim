@@ -276,7 +276,7 @@ local function deliver_next_chunk()
             delivery_timer = nil
         end
         if active_frontend.on_curl_exited_successfully then
-            active_frontend.on_curl_exited_successfully()
+            require("ask-openai.backends.curl").finish_request(active_request, active_frontend)
         end
 
         if on_request_completed then

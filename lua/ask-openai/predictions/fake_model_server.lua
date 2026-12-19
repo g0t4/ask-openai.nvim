@@ -276,7 +276,7 @@ local function deliver_next_chunk()
             delivery_timer = nil
         end
         if active_frontend.on_curl_exited_successfully then
-            active_frontend.on_curl_exited_successfully()
+            require("ask-openai.backends.curl").finish_request(active_request, active_frontend)
         end
 
         if on_request_completed then
@@ -301,13 +301,8 @@ local function deliver_next_chunk()
     end
 
     -- * mirror the real curl path (backends/curl.lua on_one_data_value):
-    --   log the SSE (trace saving) and fan out timings to the frontend
+    --   log the SSE (trace saving)
     completion_logger.log_sse_to_request(active_request, active_frontend)
-    if chunk.timings and active_frontend.on_sse_llama_server_timings then
-        -- TODO! 2026-11-28 pass new accumulate_metadata/AccumulatedCompletion here too instead of last sse and stats
-        active_frontend.on_sse_llama_server_timings(sse_wrapped)
-    end
-
     -- * schedule the next chunk (or the completion check)
     --   Always schedule the next delivery even for the final chunk so that
     --   the next invocation (which sees `chunk == nil`) triggers completion.
@@ -357,7 +352,7 @@ function FakeModelServer.spawn(request, frontend)
     --   trace adder thread (completion_logger) sees a "done" signal
     local has_timings_chunk = false
     for _, c in ipairs(active_chunks) do
-        if c and c.timings then
+        if c and (c.timings or c.usage or c.metrics or c.sglext) then
             has_timings_chunk = true
             break
         end

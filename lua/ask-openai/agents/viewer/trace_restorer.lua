@@ -3,13 +3,24 @@ local HLGroups = require("ask-openai.hlgroups")
 local Fold = require("ask-openai.agents.viewer.fold")
 local LinesBuilder = require("ask-openai.agents.viewer.lines_builder")
 local formatters = require("ask-openai.agents.viewer.formatters")
-local response_stats = require("ask-openai.agents.viewer.response_stats")
+local response_stats = require("ask-openai.status.completion_stats")
+local completion_stats = require("ask-openai.backends.completion_stats")
 local reasoning_format = require("ask-openai.agents.viewer.reasoning_format")
 local ToolCallOutput = require("ask-openai.agents.tools.tool_call_output")
 local safely = require("ask-openai.helpers.safely")
 local config = require("ask-openai.config")
 
 local M = {}
+
+local function saved_reports(msg)
+    local metadata = type(msg.metadata) == "table" and msg.metadata or {}
+    local response = type(metadata.response) == "table" and metadata.response or metadata
+    local reports = {}
+    for _, key in ipairs({ "usage", "timings", "metrics", "sglext", "model", "backend", "done", "finished_at" }) do
+        reports[key] = response[key] or msg[key]
+    end
+    return reports
+end
 
 --- List all entries in a directory using uv.fs_opendir.
 ---
@@ -293,7 +304,7 @@ local function render_message(lines, msg, tool_results_by_id, should_fold_conten
                 lines:append_folded_styled_text(reasoning_format.format_reasoning(reasoning_content), HLGroups.CHAT_REASONING)
             end
             lines:append_text(content)
-            response_stats.render(lines, msg)
+            response_stats.render(lines, completion_stats.calculate(saved_reports(msg)))
 
             for _, tool_call_data in ipairs(tool_calls) do
                 local synthetic_tool_call = build_synthetic_tool_call(tool_call_data, tool_results_by_id)
@@ -416,12 +427,8 @@ local function convert_trace_messages_to_tx_messages(messages)
                 end
             end
 
-            -- TODO! 2026-11-28 DOES THIS WORK?! to parse as wrapped SSE? WHY THE FUCK ARE WE NEEDING TO EVEN CALL accumulate_metadata here?
-            local SSEWrapped = require("ask-openai.backends.sse_wrapped")
-            sse_wrapped = SSEWrapped.new(msg)
-            local response_metadata = require("ask-openai.backends.response_metadata")
-            -- TODO something feels fucking horribly wrong here, there is no reason my SSE aggregation logic needs called here, none whatsoever... WTF
-            response_metadata.accumulate_metadata(sse_wrapped, tx_msg)
+            -- Preserve saved timing reports and timestamps without replaying a synthetic SSE.
+            tx_msg.metadata = vim.deepcopy(saved_reports(msg))
 
             table.insert(tx_messages, tx_msg)
         elseif role == "tool" then
@@ -459,10 +466,9 @@ local function build_followup_params()
     local tool_definitions, _ = tool_router.openai_tools()
 
     -- Build params similar to ask_agent_command but without system message
-    local params = {
-        model = "", -- irrelevant for llama-server
-        verbose = true,
-    }
+    local discovery = require("ask-openai.backends.discovery")
+    local params = require("ask-openai.agents.models.params").request_timings_too(
+        { model = "" }, discovery.get(base_url))
 
     if #tool_definitions > 0 then
         params.tools = tool_definitions

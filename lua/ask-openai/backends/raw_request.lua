@@ -264,6 +264,7 @@ end
 ---@field path string
 ---@field method string
 ---@field body? table
+---@field on_headers? fun(headers: RawRequestHeaders)
 ---@field on_data_value fun(data_value: string)
 ---@field on_done fun(err: string)
 
@@ -318,6 +319,7 @@ function M.http_events(request)
         end,
         on_headers = function(headers)
             response_headers = headers
+            if request.on_headers then request.on_headers(headers) end
             if headers.OK and not headers.chunked then
                 log:warn(string.format("Expected transfer-encoding: chunked, got headers: %s", vim.inspect(headers)))
             end

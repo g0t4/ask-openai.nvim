@@ -1,56 +1,31 @@
 local config = require("ask-openai.config")
-local llamacpp_stats = require("ask-openai.backends.llama_cpp.stats")
-local log = require("devtools.logs.logger").universal()
+local display = require("ask-openai.status.completion_stats")
 local lualine = require("ask-openai.status.lualine")
 
 local M = {}
 
----@param sse table
----@param perf FIMPerformance
-function M.show_prediction_stats(sse, perf)
-    local stats = llamacpp_stats.parse_llamacpp_stats(sse)
-    if not stats then
-        return
-    end
-
-    -- TODO! 2026-11-28 pass new accumulate_metadata/AccumulatedCompletion here too instead of last sse and stats
-    lualine.set_fim_last_sse(stats, sse)
-    if not config.are_notify_stats_enabled() then
-        -- log:luaify_trace("stats", sse.timings)
-        return
-    end
-
-    local messages = {}
-    table.insert(messages, "FIM Stats")
-    table.insert(messages, string.format("in: %d tokens @ %.2f tok/s", stats.prompt_tokens, stats.prompt_tokens_per_second))
-    table.insert(messages, string.format("out: %d tokens @ %.2f tok/s", stats.predicted_tokens, stats.predicted_tokens_per_second))
-
-    --
-    -- TODO push these through the perf object and then into registry => lualine
-    -- TODO then share similar stats for the last frontend (not just predictions)
-
-    if stats.cached_tokens ~= nil then
-        table.insert(messages, string.format("cached: %d tokens", stats.cached_tokens))
-    end
-
-    if stats.draft_tokens ~= nil then
-        local pct = 0
-        if stats.draft_tokens > 0 then
-            pct = (stats.draft_tokens_accepted / stats.draft_tokens) * 100
+---@param completion AccumulatedCompletion
+---@param perf FIMPerformance?
+function M.show_prediction_stats(completion, perf)
+    local stats = completion:stats()
+    if perf then perf.stats = stats end
+    lualine.record_fim_stats(stats)
+    local gen = completion.generation_settings or {}
+    if completion.truncated then
+        local warning = { "FIM Input Truncated!!!" }
+        for _, key in ipairs({ "n_keep", "n_discard" }) do
+            if gen[key] then table.insert(warning, key .. " = " .. gen[key]) end
         end
-        table.insert(messages, string.format("draft: %d tokens, %d accepted (%.2f%%)", stats.draft_tokens, stats.draft_tokens_accepted, pct))
+        if stats and stats.input.uncached_tokens then
+            table.insert(warning, "input tokens = " .. stats.input.uncached_tokens)
+        end
+        vim.notify(table.concat(warning, "\n"), vim.log.levels.WARN)
     end
+    if not stats or not config.are_notify_stats_enabled() then return end
 
-    if stats.truncated_warning ~= nil then
-        table.insert(messages, string.format("truncated: %s", stats.truncated_warning))
-    end
-
-    if sse.generation_settings then
-        local gen = sse.generation_settings
-        table.insert(messages, "")
-        table.insert(messages, string.format("temperature: %.2f", gen.temperature))
-        table.insert(messages, string.format("top_p: %.2f", gen.top_p))
-        table.insert(messages, string.format("max_tokens: %d", gen.max_tokens))
+    local messages = display.lines(stats)
+    for _, key in ipairs({ "temperature", "top_p", "max_tokens" }) do
+        if type(gen[key]) == "number" then table.insert(messages, key .. ": " .. gen[key]) end
     end
 
     -- * timing
@@ -60,7 +35,7 @@ function M.show_prediction_stats(sse, perf)
             table.insert(messages, "RAG: " .. perf.rag_duration_ms .. " ms")
         end
         if perf.time_to_first_token_ms ~= nil then
-            table.insert(messages, "TTFT: " .. perf.time_to_first_token_ms .. " ms")
+            table.insert(messages, "Client TTFT: " .. perf.time_to_first_token_ms .. " ms")
         end
         if perf:TTFT_minus_RAG_ms() ~= nil then
             table.insert(messages, "  w/o RAG: " .. perf:TTFT_minus_RAG_ms() .. " ms")
@@ -72,8 +47,8 @@ function M.show_prediction_stats(sse, perf)
 
     local message = table.concat(messages, "\n")
 
-    local notify = require("notify")
-    if notify then
+    local ok, notify = pcall(require, "notify")
+    if ok and notify.dismiss then
         -- if using nvim-notify, then clear prior notifications
         notify.dismiss({ pending = true, silent = true })
     end

@@ -26,7 +26,8 @@ local skills = require("ask-openai.frontends.skills")
 local recaps = require("ask-openai.frontends.recaps")
 local HLGroups = require("ask-openai.hlgroups")
 local formatters = require("ask-openai.agents.viewer.formatters")
-local response_stats = require("ask-openai.agents.viewer.response_stats")
+local response_stats = require("ask-openai.status.completion_stats")
+local perf = require("ask-openai.perf")
 local reasoning_format = require("ask-openai.agents.viewer.reasoning_format")
 local ToolCallOutput = require("ask-openai.agents.tools.tool_call_output")
 local CurlRequest = require("ask-openai.backends.curl_request")
@@ -639,9 +640,8 @@ local function update_ui_chat_viewer(trace)
             lines:append_blank_line()
         end
 
-        -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better)
-        if accumulated_message.role == "assistant" and accumulated_message.metadata.done then
-            response_stats.render(lines, accumulated_message.metadata)
+        if accumulated_message:is_done_streaming() then
+            response_stats.render(lines, accumulated_message:stats())
             lines:append_blank_line_if_last_is_not_blank()
         end
 
@@ -684,23 +684,7 @@ local function update_ui_chat_viewer(trace)
             end
             AgentsFrontend.chat_window:pulse_chars(streamed_chars)
         end
-
-        -- * update the token count badge
-        local last_message = request.curl_accum
-        -- TODO! 2026-11-27 use a new `AccumulatedCompletion.done` (name could be better)
-        if last_message and last_message.metadata.done then
-            local metadata = last_message.metadata
-            local total_token_count = response_stats.total_tokens(metadata)
-            if total_token_count then
-                AgentsFrontend.chat_window:set_token_count(total_token_count, metadata.model, metadata.backend)
-            end
-        end
     end)
-end
-
----@type OnParsedSSE
-function AgentsFrontend.on_sse_llama_server_timings(sse_wrapped)
-    -- PRN use this to extract timing like in rewrites
 end
 
 ---@type OnParsedSSE
@@ -721,7 +705,7 @@ function AgentsFrontend.on_parsed_data_sse(sse_wrapped)
     -- FYI live_trace_stream.changed is debounced/coalesced (see Publisher:changed),
     -- so calling it per chunk is how the viewer streams partials, not a per-token cost
     live_trace_stream.changed(trace, sse_wrapped:model())
-    update_ui_chat_viewer(trace)
+    if request.curl_accum:is_still_streaming() then update_ui_chat_viewer(trace) end
 end
 
 --- Compact the trace after a /compact turn: replace the conversation history with a
@@ -749,10 +733,17 @@ local function compact_trace(trace, accumulated_message)
 end
 
 ---@type OnCurlExitedSuccessfully
-function AgentsFrontend.on_curl_exited_successfully()
+function AgentsFrontend.on_curl_exited_successfully(completion)
+    if completion then update_ui_chat_viewer(AgentsFrontend.trace) end
     vim.schedule(function()
         local trace = AgentsFrontend.trace
         local request = trace.last_request
+
+        local stats = completion and completion:stats()
+        perf.register("agents", { stats = stats })
+        if stats and stats.total_tokens then
+            AgentsFrontend.chat_window:set_token_count(stats.total_tokens, completion.metadata.model, stats.backend)
+        end
 
         -- *** agent communication flow
         -- trace.messages => sent with future requests, hence TxChatMessage

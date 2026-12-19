@@ -444,6 +444,20 @@ reads the **latest report of each kind** (`usage`, `metrics`, `sglext`,
   `time_to_first_token_ms`, `queue_ms`. Draft acceptance rate is computed as
   accepted/drafted when not reported (and accepted ≤ drafted).
 
+### Neovim completion stats
+
+For Lua frontends, use `completion:stats()` inside
+`on_curl_exited_successfully(completion)`. The transport supplies the accumulated
+completion after draining the stream. A request with no SSE can have no
+completion, and a completion without usable reports returns nil for stats.
+Chunks are for progress. A single chunk can contain many tokens.
+
+`lua/ask-openai/backends/completion_stats.lua` mirrors the Python fields above.
+For saved metadata call its `calculate(metadata)` directly. Keep formatting in
+`status/completion_stats.lua` and preserve original reports in traces.
+Use `≈` for TTFT-based input estimates. For Python trace loaders, pass projected
+reports directly to `langchain_openai_compatible.calculate_report_stats(report)`.
+
 ### `ChatLlamaServer` — legacy client (llama-server only)
 
 `langchain_llama_server.chat_models.ChatLlamaServer` — kept for reference;

@@ -7,6 +7,7 @@ local perf = require("ask-openai.perf")
 ---@field rag_duration_ms? number
 ---@field total_duration_ms? number
 ---@field num_deltas_reasoning = 0
+---@field stats? CompletionStats
 ---@field num_deltas_content = 0
 local RewritePerformance = {}
 RewritePerformance.__index = RewritePerformance
@@ -38,8 +39,7 @@ function RewritePerformance:token_arrived(chunk, reasoning_chunk)
         self.num_deltas_reasoning = self.num_deltas_reasoning + 1
     end
 
-    -- todo if set
-    if self.time_to_first_token_ms == nil then
+    if self.time_to_first_token_ms == nil and (chunk ~= "" or reasoning_chunk ~= "") then
         self.time_to_first_token_ms = get_elapsed_time_in_rounded_ms(self._rewrite_start_time_ns)
     end
 end
@@ -98,11 +98,11 @@ function RewritePerformance:ttft_minus_rag_ms()
     return self.time_to_first_token_ms - self.rag_duration_ms
 end
 
---- Computes estimated tokens_per_second based on delta counts and elapsed time.
+--- A streamed delta can contain many tokens. This is only a progress indicator.
 --- Automatically subtracts RAG duration from total elapsed time, since tok/s
---- is meant to measure completion speed only.
+--- is reported separately by the model backend.
 ---@return number|nil
-function RewritePerformance:tokens_per_second()
+function RewritePerformance:deltas_per_second()
     local total_deltas = self.num_deltas_content + self.num_deltas_reasoning
     if total_deltas == 0 then
         return 0
@@ -134,12 +134,12 @@ function RewritePerformance:preview_summary()
         dots:get_still_thinking_message_from_ns(self._rewrite_start_time_ns),
 
         -- show reasoning count during preview since we don't show reasoning tokens
-        "tokens: "..tostring(self.num_deltas_reasoning),
+        "reasoning chunks: " .. tostring(self.num_deltas_reasoning),
     }
 
-    local tok_per_sec = self:tokens_per_second()
-    if tok_per_sec > 0 then
-        local speed = string.format("~%.0f tok/s", tok_per_sec)
+    local chunks_per_sec = self:deltas_per_second()
+    if chunks_per_sec > 0 then
+        local speed = string.format("%.0f chunks/s", chunks_per_sec)
         table.insert(parts, speed)
     end
 

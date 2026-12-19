@@ -3,21 +3,19 @@ local discovery = require("ask-openai.backends.discovery")
 local local_share = require('ask-openai.config.local_share')
 local perf = require("ask-openai.perf")
 local human = require('devtools.humanize')
-local llama_stats = require('ask-openai.backends.llama_cpp.stats')
 local mcp_tools = require('ask-openai.tools.mcp')
 
 ---@class lualine
----@field last_fim_stats SSEStats|nil
+---@field last_fim_stats CompletionStats|nil
 local M = {}
+local totals = { prompt_tokens = 0, predicted_tokens = 0 }
 
--- TODO when switch model, I should reset the values
-M.last_fim_stats = nil
-
----@param stats SSEStats?
-function M.set_fim_last_sse(stats, sse)
+-- Count once at successful completion, never when re-reading or rendering stats.
+function M.record_fim_stats(stats)
     M.last_fim_stats = stats
-    M.last_fim_sse = sse
-    -- TODO! 2026-11-28 use new accumulate_metadata/AccumulatedCompletion here too instead of last sse and stats
+    if not stats then return end
+    totals.prompt_tokens = totals.prompt_tokens + (stats.input.uncached_tokens or 0)
+    totals.predicted_tokens = totals.predicted_tokens + (stats.output.tokens or 0)
 end
 
 local LEVEL_ICONS = {
@@ -92,20 +90,7 @@ function M.lualine_components()
             local agents_status = "a/" .. agents_actual_model_abbreviation .. level:sub(1, 1)
             table.insert(icons, agents_status)
 
-            if M.last_fim_stats then
-                if M.last_fim_stats.prompt_tokens_per_second then
-                    local text = "in@" .. human.format_num(M.last_fim_stats.prompt_tokens_per_second, 0) .. "tok/s"
-                    table.insert(icons, text)
-                end
-                if M.last_fim_stats.predicted_tokens_per_second then
-                    local text = "out@" .. human.format_num(M.last_fim_stats.predicted_tokens_per_second, 0) .. "tok/s"
-                    table.insert(icons, text)
-                end
-            end
             table.insert(icons, ']')
-
-            -- * aggregate stats (across requests)
-            local totals = llama_stats.totals
 
             if totals.prompt_tokens ~= 0 then
                 -- FYI right now only predictions updates the counters so call it ptot until others use this

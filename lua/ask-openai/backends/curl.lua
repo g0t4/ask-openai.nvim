@@ -23,7 +23,7 @@ _G.CompletionsEndpoints = {
 
 ---@alias OnParsedSSE fun(sse_wrapped: SSEWrapped)
 ---@alias ExplainError fun(text: string)
----@alias OnCurlExitedSuccessfully fun()
+---@alias OnCurlExitedSuccessfully fun(completion: AccumulatedCompletion?)
 
 ---@class LlamaServerTimings
 ---@field draft_n_accepted integer
@@ -119,41 +119,31 @@ _G.CompletionsEndpoints = {
 
 ---@class StreamingFrontend
 ---@field on_parsed_data_sse OnParsedSSE
----@field on_sse_llama_server_timings OnParsedSSE
 ---@field on_curl_exited_successfully OnCurlExitedSuccessfully
 ---@field explain_error ExplainError
 ---@field trace? AgentTrace
+
+--- Called once after a successful transport drain, including any usage-only tail.
+---@param request CurlRequest
+---@param frontend StreamingFrontend
+function Curl.finish_request(request, frontend)
+    local completion = request.curl_accum
+    if completion and completion:is_still_streaming() then
+        completion:finish()
+        if not completion:stats() then
+            local message = "Request ended without backend stats. Saving the completion anyway."
+            log:error(message)
+            vim.notify(message, vim.log.levels.WARN, { title = "ask-openai" })
+        end
+        completion_logger.log_sse_to_request(request, frontend)
+    end
+    frontend.on_curl_exited_successfully(completion)
+end
 
 ---@param request CurlRequest
 ---@param frontend StreamingFrontend
 function Curl.spawn(request, frontend)
     request.body.stream = true
-
-    -- * defensive: trace logging only happens once the accumulated completion is
-    --   marked done, and "done" normally arrives via backend metrics (timings/usage/metrics
-    --   on the final SSE). If a backend never emits metrics, we'd silently lose its trace log.
-    --   So on successful request end, force-mark it done (so the trace still logs) and warn loudly.
-    ---@return void
-    local function ensure_accumulated_completion_done_on_request_end()
-        local accumulated_completion = request.curl_accum
-        if accumulated_completion == nil then
-            return -- nothing streamed at all, nothing to log
-        end
-
-        local was_force_marked_done = accumulated_completion:force_mark_done_for_missing_metrics()
-        if not was_force_marked_done then
-            return -- backend sent metrics, trace already logged the normal way
-        end
-
-        local message = "curl.lua request ended w/o backend metrics (no timings/usage/metrics on any SSE); "
-            .. "force-marked accumulated completion done so the trace still gets logged. "
-            .. "Go add metrics to this backend!"
-        log:error(message)
-        vim.notify(message, vim.log.levels.WARN, { title = "ask-openai" })
-
-        -- trigger the same trace logging a done SSE would have triggered
-        completion_logger.log_sse_to_request(request, frontend)
-    end
 
     local USE_RAW_TCP = true
     if USE_RAW_TCP then
@@ -197,18 +187,21 @@ function Curl.spawn(request, frontend)
                 return
             end
 
-            ensure_accumulated_completion_done_on_request_end()
-            frontend.on_curl_exited_successfully() -- TODO rename later on
+            Curl.finish_request(request, frontend)
         end
 
         local host, port, path = request:get_url():match("^https?://([^/:]+):?(%d*)(/.*)")
         ---@type HttpRawRequestForEvents raw
-        the_raw_request = {
+        local the_raw_request = {
             host = host,
             port = port,
             path = path,
             method = "POST",
             body = request.body,
+            on_headers = function(headers)
+                -- The backend ID distinguishes Muse from llama-server even for flat timings.
+                request.response_backend = headers["x-inference-backend"]
+            end,
             on_data_value = on_raw_data_value,
             on_done = on_raw_done,
             -- start_ns = start_ns,
@@ -296,8 +289,7 @@ function Curl.spawn(request, frontend)
         if code == 0 then
             -- FYI this has to come after dregs which may have data used by exit handler!
             --  i.e. triggering tool_calls
-            ensure_accumulated_completion_done_on_request_end()
-            frontend.on_curl_exited_successfully()
+            Curl.finish_request(request, frontend)
         end
 
         -- FYI review proper uv.spawn cleanup LATER:
@@ -383,6 +375,7 @@ function Curl.on_one_data_value(data_value, frontend, request)
         -- * accumulate the full completion message (single source of truth, on the request)
         local accum = request.curl_accum or AccumulatedCompletion.new()
         request.curl_accum = accum
+        accum.metadata.backend = accum.metadata.backend or request.response_backend
         accum:add_sse(sse_wrapped)
 
         frontend.on_parsed_data_sse(sse_wrapped)
@@ -401,12 +394,6 @@ function Curl.on_one_data_value(data_value, frontend, request)
             frontend.explain_error(message)
         end
 
-        -- TODO! 2026-11-28 use AccumulatedCompletion for timings across backends (not just llama-server)
-        if sse_parsed.timings then
-            -- TODO when you get accumulation up here in curl backend then you can call this on metadata.done
-            -- TODO and then weave it downstream into set_fim_last_sse and get rid of any last_sse references
-            frontend.on_sse_llama_server_timings(sse_wrapped)
-        end
     else
         -- PRN in the spirit of triggering events for scenarios, I could add:
         --  frontend:on_data_value_parse_failure(data_value)

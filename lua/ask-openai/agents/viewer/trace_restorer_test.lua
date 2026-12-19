@@ -9,12 +9,13 @@ describe("restoring flattened tool messages", function()
             package.loaded[name] = module
         end
         buffer = vim.api.nvim_create_buf(false, true)
+        local controller = { folds = {}, get_line_count = function() return vim.api.nvim_buf_line_count(buffer) end }
         frontend = {
             ensure_chat_window_is_open = function() end,
             chat_window = {
                 clear = function() end,
                 buffer_number = buffer,
-                buffer = { folds = {}, get_line_count = function() return vim.api.nvim_buf_line_count(buffer) end },
+                buffer = function() return controller end,
             },
         }
         replace("ask-openai.agents.frontend", frontend)
@@ -30,6 +31,24 @@ describe("restoring flattened tool messages", function()
         restorer.load_trace = original_load
         for name, original in pairs(originals) do package.loaded[name] = original.value end
         vim.api.nvim_buf_delete(buffer, { force = true })
+    end)
+
+    it("reuses saved SGLang reports for display and follow-up", function()
+        local response = {
+            backend = "sglang", finished_at = "original",
+            timings = { choices = { { prompt_tokens = 10, cached_tokens = 8, completion_tokens = 4,
+                decode_throughput = 150 } } },
+        }
+        restorer.load_trace = function()
+            return { request_body = { messages = {
+                { role = "assistant", content = "OK", metadata = { response = response } },
+            } } }
+        end
+        assert.is_true(restorer.restore_session("unused"))
+        assert.is_true(vim.wait(1000, function() return frontend.trace ~= nil end, 10))
+        local rendered = table.concat(vim.api.nvim_buf_get_lines(buffer, 0, -1, false), "\n")
+        assert.is_truthy(rendered:find("out: 4 @ 150 tok/s", 1, true), rendered)
+        assert.same(response, frontend.trace.messages[1].metadata)
     end)
 
     it("renders image messages without payloads and retains image inputs for follow-up", function()

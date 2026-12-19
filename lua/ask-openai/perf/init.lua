@@ -1,13 +1,10 @@
 local log = require("devtools.logs.logger").universal()
 local perf = require("devtools.performance")
+local display = require("ask-openai.status.completion_stats")
 
 --- Registry for tracking performance objects across all frontends
 --- and determining the most recently used frontend
 local M = {}
-
---- All registered performance objects
----@type table<string, any>[]
-M.all_performances = {}
 
 --- The type of the most recently used frontend
 ---@type string|nil
@@ -27,9 +24,6 @@ function M.register(type, perf)
 
     -- Add type field to performance object for identification
     perf.type = type
-
-    -- Store in all performances array
-    table.insert(M.all_performances, perf)
 
     -- Update latest by type (most recent wins)
     M.latest_by_type[type] = perf
@@ -66,22 +60,12 @@ function M.format_stats_for_lualine(perf)
 
     local parts = {}
 
-    -- Get tokens per second if available
-    local tok_sec = nil
-    if type(perf.tokens_per_second) == "function" then
-        -- For RewritePerformance and AgentTurnPerformance
-        if perf.num_deltas_content ~= nil then
-            tok_sec = perf:tokens_per_second(perf.num_deltas_content, perf.num_deltas_reasoning or 0)
-        elseif perf.tokens_this_turn ~= nil then
-            tok_sec = perf:tokens_per_second()
-        end
-    elseif perf.tokens_per_second ~= nil then
-        -- For AgentPerformance (overall)
-        tok_sec = perf:overall_tokens_per_second()
-    end
-
-    if tok_sec and tok_sec > 0 then
-        table.insert(parts, string.format("%.0f tok/s", tok_sec))
+    local stats = perf.stats
+    if stats then
+        local ingest = display.speed(stats.input, true)
+        local decode = display.speed(stats.output, true)
+        if ingest then table.insert(parts, "in@" .. ingest) end
+        if decode then table.insert(parts, "out@" .. decode) end
     end
 
     -- Add RAG time if available
@@ -90,8 +74,9 @@ function M.format_stats_for_lualine(perf)
     end
 
     -- Add TTFT if available
-    if perf.time_to_first_token_ms ~= nil and perf.time_to_first_token_ms > 0 then
-        table.insert(parts, string.format("TTFT: %.0fms", perf.time_to_first_token_ms))
+    local ttft = perf.time_to_first_token_ms or (stats and stats.time_to_first_token_ms)
+    if ttft and ttft > 0 then
+        table.insert(parts, string.format("TTFT: %.0fms", ttft))
     end
 
     -- Add total time if available
