@@ -40,10 +40,7 @@ local function clear_response()
 
     function RewriteFrontend.response:split_lines()
         local lines = text_helpers.split_lines(self.completion and self.completion.content or "")
-        lines = RewriteFrontend.strip_md_from_completion(lines)
-        lines = RewriteFrontend.preserve_new_lines_around(RewriteFrontend.selection.original_text, lines)
-        -- TODO look into extra blank line after, happens all the time
-        return lines
+        return RewriteFrontend.strip_md_from_completion(lines)
     end
 
     return RewriteFrontend.response
@@ -51,47 +48,16 @@ end
 clear_response()
 
 function RewriteFrontend.strip_md_from_completion(lines)
-    local isFirstLineStartOfCodeBlock = lines[1]:match("^```(%S*)$")
-    local isLastLineEndOfCodeBlock = lines[#lines]:match("^```")
-
-    if isLastLineEndOfCodeBlock then
-        table.remove(lines, #lines)
-    end
-    if isFirstLineStartOfCodeBlock then
+    -- Only remove a wrapper. Never synthesize blank lines from the selection.
+    if #lines > 1 and lines[1]:match("^```%S*$") then
         table.remove(lines, 1)
+        local last = #lines
+        while last > 0 and lines[last] == "" do last = last - 1 end
+        if lines[last] == "```" then
+            for i = #lines, last, -1 do table.remove(lines, i) end
+        end
     end
     return lines
-end
-
----@param original_code string - selected text to rewrite
----@param suggestion_lines table<string>
-function RewriteFrontend.preserve_new_lines_around(original_code, suggestion_lines)
-    -- * Ensure preserve blank line at start of original (aka selection)
-    local original_lines = text_helpers.split_lines(original_code)
-    local original_first_line = original_lines[1]
-    local suggestion_first_line = suggestion_lines[1]
-
-    local original_starts_with_newline = original_first_line:match("^%s*$")
-    local suggestion_starts_with_newline =
-        suggestion_first_line == nil or suggestion_first_line:match("^%s*$")
-
-    if original_starts_with_newline and not suggestion_starts_with_newline
-    then
-        table.insert(suggestion_lines, 1, original_first_line) -- add back the blank line at start
-    end
-
-    -- * Ensure trailing new line is retained (if present)
-    local original_last_line = original_lines[#original_lines]
-    local suggestion_last_line = suggestion_lines[#suggestion_lines]
-    local original_ends_with_newline = original_last_line:match("^%s*$")
-    local suggestion_ends_with_newline =
-        suggestion_last_line == nil or suggestion_last_line:match("^%s*$")
-
-    if original_ends_with_newline and not suggestion_ends_with_newline then
-        table.insert(suggestion_lines, original_last_line)
-    end
-
-    return suggestion_lines
 end
 
 -- Keep token previews cheap for small edits. After a slow frame or a long
@@ -178,44 +144,14 @@ end
 
 function RewriteFrontend.accept_rewrite()
     RewriteFrontend.stop_streaming = true -- go ahead and stop with whatever has been generated so far
+    local displayer = RewriteFrontend.displayer
     RewriteFrontend.displayer = nil
-
-    -- Freeze the accepted text before any further events can reach the request.
-    local lines = RewriteFrontend.response:split_lines()
-    local selection = RewriteFrontend.selection
-    vim.schedule(function()
-        if RewriteFrontend.selection ~= selection then return end
-
-        -- log:info("Accepted rewrite (inserted lines, sanitized): ", table.concat(lines, "\n"))
-
-        -- FYI this may not be a problem with the linewise only mode that I setup for now with the streaming diff
-        -- notes about not replacing last character of selection
-        --   select some text, i.e. viw => then <leader>rw => notice it doesn't show the char that was under the cursor as selected
-        --     technically it wasn't selected, so possibly start selecting one more (cursor on char AFTER last char in selection)
-        --     that's b/c the cursor is to the left of the char it is over...
-        --     so, why not get used to selecting one more after...
-        --     there are some settings in vim/nvim I should investigate for this
-        --   working right now:
-        --     linewise visual selections that end on an empty line work fine
-        --     select thru end of current line (v$)
-        --     AFAICT only when I select charwise do I have issues
-        --       again that is when I wanna move the cursor to cover char AFTER end of selection I want
-        --   DONT TRY A QUICK FIX.. try to change how you select first
-
-        -- Insert (replace) the text right on the empty line added by the Displayer (it already removed the original lines)
-        vim.api.nvim_buf_set_text(
-            0, -- Current buffer
-            RewriteFrontend.selection:start_line_0indexed(), -- Zero-indexed
-            -- set start col to zero always, b/c right now only support full line
-            0, -- Zero-indexed
-            RewriteFrontend.selection:start_line_0indexed(), -- Zero-indexed
-            -- set end line to zero always, b/c right now only support full line
-            0, -- Zero-indexed, end-exclusive column
-            lines
-        )
-
-        clear_response()
-    end)
+    -- Displayer:accept already runs on the main loop. Commit the current
+    -- snapshot in the original buffer, including any batched partial line.
+    if displayer and displayer.removed_original_lines then
+        displayer:replace_preview(RewriteFrontend.response:split_lines())
+    end
+    clear_response()
 end
 
 function RewriteFrontend.abort_last_request()
@@ -232,6 +168,9 @@ function RewriteFrontend.abort_last_request()
 
     if RewriteFrontend.displayer ~= nil then
         RewriteFrontend.displayer:clear_extmarks()
+        if RewriteFrontend.displayer.removed_original_lines then
+            RewriteFrontend.displayer:replace_preview(RewriteFrontend.displayer.original_lines)
+        end
     end
 end
 

@@ -1,16 +1,14 @@
 local log = require("devtools.logs.logger").universal()
-local combined = require("devtools.diff.combined")
-local histogram = require("devtools.diff.histogram")
+local diff_lines = require("ask-openai.frontends.diff_lines")
 local ExtmarksSet = require("ask-openai.rewrites.ExtmarksSet")
 local WindowController = require("ask-openai.rewrites.WindowController")
-local inspect = require("devtools.inspect")
-local ansi = require("devtools.ansi")
 local HLGroups = require("ask-openai.hlgroups")
 
 ---@class Displayer
 local Displayer = {}
 Displayer.__index = Displayer
 
+local placeholder_ns = vim.api.nvim_create_namespace("AskRewritePlaceholder")
 local select_excerpt_mark_id = 11
 local explain_error_mark_id = 31
 
@@ -21,11 +19,13 @@ function Displayer:new(_current_accept, _current_cancel)
     self.window = WindowController.standalone_controller_for_current_window()
     self.marks = ExtmarksSet:new(self.window:buffer().buffer_number, "AskRewriteExtmarks")
     self.error_marks = ExtmarksSet:new(self.window:buffer().buffer_number, "AskRewriteErrorExtmarks")
+    self.initial_tick = vim.api.nvim_buf_get_changedtick(self.marks.buffer_number)
     self.removed_original_lines = false
     return self
 end
 
 function Displayer:clear_extmarks()
+    if not vim.api.nvim_buf_is_valid(self.marks.buffer_number) then return end
     self.marks:clear_all()
     self.error_marks:clear_all()
 end
@@ -94,67 +94,9 @@ end
 ---@param selection Selection
 ---@param line_diff? boolean
 function Displayer:on_response(selection, lines, line_diff)
-    local diff
-    if line_diff then
-        -- Skip the word-level LCS pass on large changed regions.
-        diff = histogram.diff(vim.split(selection.original_text, "\n"), lines)
-        for _, chunk in ipairs(diff) do
-            chunk[2] = chunk[2] .. "\n"
-        end
-    else
-        diff = combined.combined_word_diff(selection.original_text, table.concat(lines, "\n"))
-    end
-
-    local extmark_lines = vim.iter(diff):fold({ {} }, function(accum, chunk)
-        if chunk == nil then
-            log:info('nil chunk: ' .. tostring(chunk))
-        else
-            -- each chunk has has two strings: { "type", "text\nfoo\nbar" }
-            --   type == "same", "add", "del"
-            -- text must be split on new line into an array
-            --  when \n is encountered, start a new line in the accum
-            local current_line = accum[#accum]
-            local type = chunk[1]
-            local text = chunk[2]
-
-            local type_hlgroup = nil
-            if type == '+' then
-                type_hlgroup = 'diffAdded'
-            elseif type == '-' then
-                type_hlgroup = 'diffRemoved'
-            end
-            if not text:find('\n') then
-                -- no new lines, so we just tack on to end of current line
-                local len_text = #text
-                if len_text > 0 then
-                    table.insert(current_line, { text, type_hlgroup })
-                end
-            else
-                local split_lines = vim.split(text, '\n')
-                for i, piece in ipairs(split_lines) do
-                    local len_text = #piece
-                    if len_text > 0 then
-                        -- don't add empty pieces, just make sure we add the lines (even if empty)
-                        table.insert(current_line, { piece, type_hlgroup })
-                    end
-                    if i < #split_lines then
-                        -- start a new, empty line (even if last piece was empty)
-                        current_line = {}
-                        accum[#accum + 1] = current_line
-                        -- next piece will be first, which could be next in splits OR a subsequent chunk
-                    end
-                end
-            end
-        end
-        return accum
-    end)
-
-    -- check if last group is empty, remove if so
-    local last_line = extmark_lines[#extmark_lines]
-    if #last_line < 1 then
-        table.remove(extmark_lines, #extmark_lines)
-    end
-
+    local buf = self.marks.buffer_number
+    if not vim.api.nvim_buf_is_loaded(buf) or vim.api.nvim_buf_get_changedtick(buf) ~= (self.preview_tick or self.initial_tick) then return end
+    local extmark_lines = diff_lines(vim.split(selection.original_text, "\n"), lines, line_diff)
     if #extmark_lines < 1 then
         log:info('no lines')
         return
@@ -165,12 +107,10 @@ function Displayer:on_response(selection, lines, line_diff)
 
     -- delete original lines (that way only diff shows in extmarks)
     if not self.removed_original_lines then
-        -- keep in mind, doing this before/after set extmarks matters
-        self.window:buffer():replace_lines(
-            start_line_0i,
-            end_line_0i, -- inclusive
-            -- insert a blank line, to overlay first_extmark_line, then rest of extmark_lines are below it
-            { "", "" })
+        self.original_lines = vim.api.nvim_buf_get_lines(buf, start_line_0i, end_line_0i + 1, true)
+        vim.api.nvim_buf_set_lines(buf, start_line_0i, end_line_0i + 1, true, { "" })
+        self.placeholder = vim.api.nvim_buf_set_extmark(buf, placeholder_ns, start_line_0i, 0, {})
+        self.preview_tick = vim.api.nvim_buf_get_changedtick(buf)
         self.removed_original_lines = true
     end
 
@@ -184,6 +124,24 @@ function Displayer:on_response(selection, lines, line_diff)
         virt_text_pos = 'overlay',
     })
 
+end
+
+--- Replace exactly one placeholder. Rejecting before a preview must never
+--- undo an unrelated edit. Keep acceptance and preview in one undo block.
+function Displayer:replace_preview(lines)
+    local buf = self.marks.buffer_number
+    if not self.removed_original_lines or not vim.api.nvim_buf_is_valid(buf) then return end
+    self.removed_original_lines = false
+    local row = vim.api.nvim_buf_get_extmark_by_id(buf, placeholder_ns, self.placeholder, {})[1]
+    vim.api.nvim_buf_del_extmark(buf, placeholder_ns, self.placeholder)
+    if not row or vim.api.nvim_buf_get_lines(buf, row, row + 1, false)[1] ~= "" then
+        vim.notify("Rewrite placeholder was edited. Skipping replacement.", vim.log.levels.WARN)
+        return
+    end
+    vim.api.nvim_buf_call(buf, function()
+        if vim.api.nvim_buf_get_changedtick(buf) == self.preview_tick then vim.cmd("undojoin") end
+        vim.api.nvim_buf_set_lines(buf, row, row + 1, true, lines)
+    end)
 end
 
 function Displayer:accept()
@@ -202,7 +160,7 @@ function Displayer:reject()
         self:clear_extmarks()
 
         -- * reverse the removed lines
-        vim.cmd("undo")
+        self:replace_preview(self.original_lines)
 
         self._current_cancel()
     end)

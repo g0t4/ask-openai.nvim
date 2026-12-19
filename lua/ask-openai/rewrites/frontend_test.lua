@@ -154,3 +154,51 @@ describe("streaming rewrite previews", function()
         assert.equals(0, #draws)
     end)
 end)
+
+describe("accepting a rewrite in a buffer", function()
+    local Displayer = require("ask-openai.rewrites.displayer")
+    local Selection = require("ask-openai.helpers.selection")
+    local frontend = rewrites_frontend
+    local function apply(original, content)
+        local buf = vim.api.nvim_create_buf(false, true)
+        vim.api.nvim_set_current_buf(buf)
+        local lines = { "before", unpack(original) }
+        table.insert(lines, "after")
+        vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+        frontend.selection = Selection:new(original, 2, 1, #original + 1, 1)
+        frontend.displayer = Displayer:new()
+        frontend.response.completion = { content = content }
+        frontend.displayer:on_response(frontend.selection, frontend.response:split_lines())
+        frontend.displayer:clear_extmarks()
+        frontend.accept_rewrite()
+        local result = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+        vim.api.nvim_buf_delete(buf, { force = true })
+        return result
+    end
+
+    it("does not leave a second placeholder or copy blanks from the selection", function()
+        assert.same({ "before", "new", "after" }, apply({ "", "old", "  " }, "new"))
+    end)
+
+    it("keeps model-provided blank lines and spaces exactly", function()
+        assert.same({ "before", "", "  new  ", "", "after" }, apply({ "old" }, "\n  new  \n"))
+    end)
+
+    it("removes only the outer fence and leaves interior blank lines", function()
+        assert.same({ "before", "  x", "", "after" }, apply({ "old" }, "```lua\n  x\n\n```\n"))
+    end)
+end)
+
+it("restores only the previewed rows if another edit moves the placeholder", function()
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_set_current_buf(buf)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "first", "old", "", "last" })
+    local selection = require("ask-openai.helpers.selection"):new({ "old", "" }, 2, 1, 3, 1)
+    local displayer = require("ask-openai.rewrites.displayer"):new()
+    displayer:on_response(selection, { "new" })
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "unrelated" })
+    displayer:clear_extmarks()
+    displayer:replace_preview(displayer.original_lines)
+    assert.same({ "unrelated", "first", "old", "", "last" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    vim.api.nvim_buf_delete(buf, { force = true })
+end)
