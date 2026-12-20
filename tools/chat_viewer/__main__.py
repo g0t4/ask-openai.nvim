@@ -202,9 +202,10 @@ def print_trace_patch(record: dict) -> None:
         return
 
     patch = record["patch"].encode("utf-8")
+    from wes.diff import terminal_style
     from wes.diff.side_by_side import render_side_by_side
 
-    rendered = render_side_by_side(patch, width=_console.width, colored=True, word_diff=True, syntax=True)
+    rendered = render_side_by_side(patch, width=_console.width, **terminal_style(syntax=True))
     # The renderer already wrapped every row to the console width; print the ANSI
     # as styled segments without letting rich re-wrap them.
     _console.print(Text.from_ansi(rendered.decode("utf-8")), soft_wrap=True)

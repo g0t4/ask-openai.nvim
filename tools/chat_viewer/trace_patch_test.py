@@ -29,7 +29,7 @@ def test_only_recorded_patches_render_in_order(tmp_path):
     assert output.index("original") < output.index("recorded") < output.index("No matching anchor")
 
 
-def test_prediction_patch_colors_python_keywords_and_function_names_differently():
+def test_prediction_patch_uses_wes_diff_syntax_and_contrast():
     from rich.text import Text
 
     patch = "--- a/example.py\n+++ b/example.py\n@@ -1,2 +1,2 @@\n def demo():\n-    return 1\n+    return 2\n"
@@ -41,3 +41,9 @@ def test_prediction_patch_colors_python_keywords_and_function_names_differently(
         keyword = rendered.get_style_at_offset(console, offset).color
         function = rendered.get_style_at_offset(console, offset + 4).color
         assert keyword and function and keyword != function
+        assert rendered.get_style_at_offset(console, offset).dim
+
+    for value in ("1", "2"):
+        start = rendered.plain.index("return " + value)
+        assert rendered.get_style_at_offset(console, start).dim
+        assert rendered.get_style_at_offset(console, start + len("return ")).bgcolor
