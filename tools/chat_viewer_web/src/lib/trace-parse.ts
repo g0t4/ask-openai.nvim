@@ -117,10 +117,22 @@ export function parseJsonlRecords(text: string): ParsedTrace {
   }
 
   const messages: Message[] = []
-  for (const record of records) {
+  for (const [index, record] of records.entries()) {
     if (record.type !== 'message') continue
     const message = recordToMessage(record)
-    if (message) messages.push(message)
+    if (!message) continue
+    const previous = records[index - 1]
+    const completion = previous?.completion
+    if (message.role === 'assistant' && !message.restored && previous?.type === 'model_round'
+      && previous.turn_id === record.turn_id && isObject(completion) && completion.outcome === 'completed'
+      && isObject(completion.client_timing)) {
+      const ms = completion.client_timing.elapsed_ms
+      if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) {
+        messages.push({ ...message, wall_ms: ms })
+        continue
+      }
+    }
+    messages.push(message)
   }
 
   return { format: 'jsonl-records', messages, model: modelFromRecords(records), responseStats: null, records }

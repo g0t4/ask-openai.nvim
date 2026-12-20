@@ -252,8 +252,13 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
     if show_mean_accept_len_column:
         table.add_column('accept\nlen', justify='right', no_wrap=True, header_style=dim_not_bold)
 
-    table.add_column('in', justify='right', header_style=HUE1)
-    table.add_column('out', justify='right', header_style=HUE2)
+    show_phases = backend != 'openai'
+    show_wall = any(e.timings.wall_ms is not None for e in entries)
+    if show_phases:
+        table.add_column('in', justify='right', header_style=HUE1)
+        table.add_column('out', justify='right', header_style=HUE2)
+    if show_wall:
+        table.add_column('wall', justify='right')
     table.add_column('', justify='right')  # message number, no need for a header
     if show_total_tokens_column:
         table.add_column('total', justify='right', header_style=dim_not_bold)
@@ -330,11 +335,11 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
 
         input_ms = stats.prompt_ms if exact_rates else stats.time_to_first_token_ms
         output_ms = stats.predicted_ms if exact_rates else stats.generation_time_ms
-        message_row += [
-            in_cell(_duration(input_ms)),
-            out_cell(_duration(output_ms)),
-            dim('#') + str(message_number),
-        ]
+        if show_phases:
+            message_row.extend([in_cell(_duration(input_ms)), out_cell(_duration(output_ms))])
+        if show_wall:
+            message_row.append(_duration(stats.wall_ms))
+        message_row.append(dim('#') + str(message_number))
         if show_total_tokens_column:
             message_row.append(_count(stats.context_tokens))
         table.add_row(*message_row)
@@ -398,11 +403,11 @@ def build_timings_summary(entries: list[TimingEntry], backend: str, expanded: bo
                 return _duration(sum(durations))
             return '—'
 
-        total_row.extend([
-            in_cell(_total_duration(in_durations)),
-            out_cell(_total_duration(out_durations)),
-            '',  # message_number
-        ])
+        if show_phases:
+            total_row.extend([in_cell(_total_duration(in_durations)), out_cell(_total_duration(out_durations))])
+        if show_wall:
+            total_row.append(_total_duration([e.timings.wall_ms for e in entries]))
+        total_row.append('')  # message_number
         if show_total_tokens_column:
             # no totals for total_tokens: each turn's prompt re-counts the cached
             # context, so summing across turns inflates it by roughly n assistant

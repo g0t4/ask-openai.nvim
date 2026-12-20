@@ -119,6 +119,7 @@ export function formatResponseStats(response?: ResponseStats | null): string[] {
   const inputLabel = s.newInput == null ? 'in (includes cached)' : 'in'
   const input = s.newInput ?? s.prompt
   if (input != null) lines.push(`${inputLabel}: ${humanizeInt(input)} tokens${rate(s.inputRate)}`)
+  if (response.wall_ms != null) lines.push(`wall: ${(response.wall_ms / 1000).toFixed(2)} s`)
   if (s.ttft != null) lines.push(`TTFT: ${humanizeFloat(s.ttft)} ms`)
   if (s.queueMs != null && s.queueMs >= 0.05) lines.push(`queue: ${humanizeFloat(s.queueMs)} ms`)
   if (s.output != null) lines.push(`out: ${humanizeInt(s.output)} tokens${rate(s.outputRate)}`)

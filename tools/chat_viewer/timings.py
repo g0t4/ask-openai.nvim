@@ -27,6 +27,7 @@ class AssistantMessageTimingsDTO:
     time_to_first_token_ms: float | None = None
     queue_time_ms: float | None = None
     generation_time_ms: float | None = None
+    wall_ms: float | None = None
     mean_itl_ms: float | None = None
     overall_output_tokens_per_second: float | None = None
     reasoning_tokens: int | None = None
@@ -187,6 +188,7 @@ def parse_timings_from_message(message: dict[str, Any] | None) -> AssistantMessa
     # includes cached tokens. Keep cache continuity and context sizes unchanged.
     return AssistantMessageTimingsDTO(
         backend=backend,
+        wall_ms=message.get("wall_ms"),
         prompt_tokens=(inp.uncached_tokens if flat else inp.tokens) or 0,
         cached_tokens=inp.cached_tokens,
         predicted_tokens=out.tokens or 0,
@@ -323,6 +325,8 @@ def format_stats_line(timings: AssistantMessageTimingsDTO | None, color: str = "
             if value is not None:
                 lines.append(f"[{color}]{label}: {_humanize_float(value)} {unit}[/]")
 
+    if timings.wall_ms is not None:
+        lines.append(f"[{color}]wall: {timings.wall_ms / 1000:.2f} s[/]")
     duration = timings.prompt_ms + timings.predicted_ms
     if duration > 0:
         lines.append(f"[dim {color}]⏱️ {_humanize_float(duration, 0)}ms[/]")

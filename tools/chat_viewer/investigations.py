@@ -1,6 +1,24 @@
 """Investigation layout for full JSONL traces and incremental raw-message views."""
 
 
+from math import isfinite
+
+
+def _response_wall_ms(previous, record):
+    # Clanker flushes a completed model_round immediately before its assistant
+    # message. Never carry a duration across other records or into a restore.
+    if (previous.get("type") != "model_round"
+            or previous.get("turn_id") != record.get("turn_id")
+            or record["message"].get("role") != "assistant"
+            or (record.get("metadata") or {}).get("restored")):
+        return None
+    completion = previous.get("completion") or {}
+    if completion.get("outcome") != "completed":
+        return None
+    ms = (completion.get("client_timing") or {}).get("elapsed_ms")
+    return ms if type(ms) in (int, float) and isfinite(ms) and ms >= 0 else None
+
+
 def mark_work(records):
     # Automatic investigations have no opening tool. The final summary is
     # already back in the parent. While streaming, follow the request flag.
@@ -17,7 +35,7 @@ def mark_work(records):
     automatic = active = False
     end = None
     reset = False
-    for record in records:
+    for index, record in enumerate(records):
         if record.get("type") in ("turn_start", "turn_end", "context_reset", "context_restore", "context_fork"):
             reset = True
             automatic = active = False
@@ -25,6 +43,9 @@ def mark_work(records):
         if record.get("type") != "message" or "message" not in record:
             continue
         msg = record["message"]
+        if index and (ms := _response_wall_ms(records[index - 1], record)) is not None:
+            msg = {**msg, "wall_ms": ms}
+            record = {**record, "message": msg}
         seq = record.get("sequence")
         meta = record.get("metadata") or {}
         if meta.get("restored"):

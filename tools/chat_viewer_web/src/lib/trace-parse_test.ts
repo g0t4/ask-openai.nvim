@@ -175,3 +175,17 @@ test('Responses content blocks and LangChain usage render without a raw JSON dum
   assert.equal(normalizeStats(msg)?.cached, 1792)
   assert.equal(extractContent({ role: 'assistant', content: [] }), '')
 })
+
+test('wall time belongs to a completed response, excluding tool execution and interrupted calls', () => {
+  const round = { type: 'model_round', turn_id: 1, completion: { outcome: 'completed', client_timing: { elapsed_ms: 1250 } } }
+  const reply = { type: 'message', turn_id: 1, message: { role: 'assistant', content: 'reply' },
+    metadata: { response: { backend: 'openai', usage: { prompt_tokens: 30, completion_tokens: 8 } } } }
+  const rows = [round, reply, { type: 'message', message: { role: 'tool', content: 'result' } }, round, reply,
+    { ...round, completion: { ...round.completion, outcome: 'error' } }, reply, round, { ...reply, turn_id: 2 }]
+  const { messages } = parseJsonlRecords(rows.map(r => JSON.stringify(r)).join('\n'))
+  assert.deepEqual(messages.map(m => m.wall_ms), [1250, undefined, 1250, undefined, undefined])
+  assert.ok(formatResponseStats(messages[0]).includes('wall: 1.25 s'))
+  assert.equal(normalizeStats(messages[0])?.outputRate, undefined)
+  const [summary] = timingSummaries(messages.slice(0, 3))
+  assert.equal(summary.totals[summary.headers.indexOf('wall')], '2.50 s')
+})

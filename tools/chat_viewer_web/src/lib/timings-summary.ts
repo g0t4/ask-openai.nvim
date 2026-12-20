@@ -42,7 +42,11 @@ export function timingSummaries(messages: Message[]) {
     if (split) columns.push({ label: 'reasoning tokens', tint: 'dim' }, { label: 'thinking %', tint: 'dim' }, { label: 'final tokens', tint: 'dim' })
     if (showDraft) columns.push({ label: 'draft', tint: 'dim' })
     if (showMeanAccept) columns.push({ label: 'mean accept len', tint: 'dim' })
-    columns.push({ label: 'in duration', tint: 'in' }, { label: 'out duration', tint: 'out' }, { label: '#', tint: null })
+    const showPhases = backend !== 'openai'
+    const showWall = entries.some(({ message }) => message.wall_ms != null)
+    if (showPhases) columns.push({ label: 'in duration', tint: 'in' }, { label: 'out duration', tint: 'out' })
+    if (showWall) columns.push({ label: 'wall', tint: null })
+    columns.push({ label: '#', tint: null })
 
     const tokenRate = (n?: number | null, rate?: number | null) => count(n) + (n != null && rate != null && rate > 0 ? ` @ ${flatTimingBackends.includes(backend) ? '' : '≈'}${humanizeFloat(rate)} tok/s` : '')
     const reasoning = entries.map(({ stats: s }) => s.reasoning != null && s.output != null && s.reasoning >= 0 && s.reasoning <= s.output ? s.reasoning : undefined)
@@ -51,7 +55,7 @@ export function timingSummaries(messages: Message[]) {
     const reasoningCell = (n?: number | null) => n == null || n === 0 ? '' : count(n)
     const percentage = (reasoning?: number | null, output?: number | null) => reasoning != null && reasoning > 0 && output != null && output > 0 ? `${humanizeFloat(reasoning / output * 100)}%` : ''
 
-    const rows = entries.map(({ ordinal, stats: s }, i) => {
+    const rows = entries.map(({ ordinal, message, stats: s }, i) => {
       let cached = count(s.cached)
       if (s.cached != null && s.totalInput != null && s.totalInput > 0) cached += `\n${humanizeFloat(s.cached / s.totalInput * 100)}% hit`
       // Cache continuity only lines up for llama-server; elsewhere the expected/actual
@@ -70,7 +74,9 @@ export function timingSummaries(messages: Message[]) {
       if (split) cells.push(reasoningCell(reasoning[i]), percentage(reasoning[i], s.output), count(finals[i]))
       if (showDraft) cells.push(draft)
       if (showMeanAccept) cells.push(s.meanAccept == null ? '—' : s.meanAccept.toFixed(2))
-      cells.push(seconds(s.inputMs), seconds(s.outputMs), `#${ordinal}`)
+      if (showPhases) cells.push(seconds(s.inputMs), seconds(s.outputMs))
+      if (showWall) cells.push(seconds(message.wall_ms))
+      cells.push(`#${ordinal}`)
       return cells
     })
 
@@ -114,10 +120,11 @@ export function timingSummaries(messages: Message[]) {
       if (split) totals.push(reasoningCell(totalReasoning), percentage(totalReasoning, output), count(sumKnown(finals)))
       if (showDraft) totals.push('')
       if (showMeanAccept) totals.push('')
-      totals.push(
+      if (showPhases) totals.push(
         seconds(sumKnown(entries.map(({ stats: s }) => s.inputMs))),
-        seconds(sumKnown(entries.map(({ stats: s }) => s.outputMs))),
-        'total')
+        seconds(sumKnown(entries.map(({ stats: s }) => s.outputMs))))
+      if (showWall) totals.push(seconds(sumKnown(entries.map(({ message }) => message.wall_ms))))
+      totals.push('total')
     }
 
     return {

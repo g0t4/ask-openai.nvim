@@ -245,3 +245,30 @@ def test_missing_acceptance_and_cache_are_unknown_in_totals():
     totals = [strip_markup(list(column._cells)[-1]) for column in table.columns]
     assert totals[0] == "—"
     assert totals[8:10] == ["—/20", ""]
+
+
+def test_wall_time_is_local_to_completed_response_and_never_a_decode_rate(tmp_path):
+    import json
+    from tools.chat_viewer.__main__ import load_trace_messages_from_path
+    from tools.chat_viewer.timings import format_stats_line
+
+    def pair(ms, outcome="completed"):
+        return [
+            dict(type="model_round", turn_id=1, completion=dict(outcome=outcome, client_timing=dict(elapsed_ms=ms))),
+            dict(type="message", turn_id=1, message=dict(role="assistant", content="reply"),
+                 metadata=dict(response=dict(backend="openai", usage=dict(prompt_tokens=30, completion_tokens=8)))),
+        ]
+
+    path = tmp_path / "wall.jsonl"
+    rows = pair(1250) + pair(250) + pair(999, "cancelled") + pair(555)
+    rows[-1]["turn_id"] = 2
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    messages = load_trace_messages_from_path(path).messages
+    assert [m.timings.wall_ms for m in messages] == [1250, 250, None, None]
+    detail = format_stats_line(messages[0].timings)
+    assert "wall: 1.25 s" in detail and "tok/s" not in detail
+    entries = [TimingEntry(i, m.timings) for i, m in enumerate(messages)]
+    table = build_timings_summary(entries[:2], "openai")
+    assert table.columns[-2].header == "wall"
+    assert [strip_markup(s) for s in table.columns[-2]._cells] == ["1.25s", "0.25s", "1.50s"]
+    assert build_timings_summary(entries, "openai").columns[-2]._cells[-1] == "—"

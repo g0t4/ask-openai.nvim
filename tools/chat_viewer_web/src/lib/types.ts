@@ -7,6 +7,7 @@ export interface TraceJson {
 // Raw server fields remain separate: vLLM usage includes cached input and its
 // overall throughput includes prefill, unlike llama-server's decode rate.
 export interface ResponseStats {
+  wall_ms?: number
   timings?: Timings | null
   usage?: Usage | null
   metrics?: VllmMetrics | null
