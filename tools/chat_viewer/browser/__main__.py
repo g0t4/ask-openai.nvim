@@ -2,6 +2,8 @@
 
 from ctypes import ArgumentError
 import json
+import shutil
+from itertools import count
 import os
 import rich
 import subprocess
@@ -16,6 +18,35 @@ from tools.chat_viewer.humanize import humanize_size, relative_age
 
 from wes.printing.tree_wrapper import TreeWrapper
 from tools.chat_viewer.browser.cli import build_parser, enable_argcomplete
+
+def private_traces_dir() -> Path:
+    return Path.home() / "knowledge" / "traces"
+
+
+def keep_trace(trace: Path) -> Path:
+    """Keep an independent snapshot. Repeated keys reuse identical copies."""
+    import filecmp
+
+    directory = private_traces_dir()
+    directory.mkdir(mode=0o700, exist_ok=True)
+    suffix = "-trace.json" if trace.name.endswith("-trace.json") else trace.suffix
+    stem = trace.name.removesuffix(suffix)
+    for number in count(1):
+        target = directory / (trace.name if number == 1 else f"{stem}-{number}{suffix}")
+        try:
+            output = target.open("xb")
+        except FileExistsError:
+            if target.is_file() and filecmp.cmp(trace, target, shallow=False):
+                return target
+            continue
+        try:
+            with output, trace.open("rb") as source:
+                shutil.copyfileobj(source, output)
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+        return target
+
 
 def find_trace_files(path: Path) -> List[Path]:
     """
@@ -85,13 +116,6 @@ class TraceBrowser:
 
         self.source_traces_dir = resolve_trace_directory(passed_dir)
 
-        repos = os.getenv("WES_REPOS")
-        if repos is None:
-            raise ArgumentError(f"missing WES_REPOS env var")
-
-        # this builds a path in the datasets repo where the trace should be shared based on source directory
-        self.destination_dir_name = (Path(repos) / "github/g0t4/datasets/ask_traces" / self.source_traces_dir.name)
-
         self.traces = find_trace_files(self.source_traces_dir)
         self.index = len(self.traces) - 1  # start at most recent
         self.show_current()
@@ -102,8 +126,8 @@ class TraceBrowser:
         table.add_column(header="Description", style="white")
 
         table.add_row("q", "quit")
-        table.add_row("c", "copy current trace path")
-        table.add_row("t", "copy take command to add to datasets repo")
+        table.add_row("c / t", "copy current trace path")
+        table.add_row("k", "keep a private copy in ~/knowledge/traces")
         table.add_row("d", "delete current trace (trash)")
         table.add_row("Enter", "open current trace in chat_viewer")
         table.add_row("a", "open current trace in chat_viewer with --all flag")
@@ -170,21 +194,15 @@ class TraceBrowser:
             return
         self.copy(trace.resolve())
 
-    def copy_take_command(self):
+    def keep_current_trace(self):
         trace = self.current_trace()
         if not trace:
-            rich.print("[dim]No trace to copy.[/]")
+            print("No trace to keep.")
             return
-
-        result = subprocess.run(
-            ["fish", "-c", f"_rag_next_share_directory {self.destination_dir_name}"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        next_share_dir = result.stdout.strip()  # strip trailing \n from echo
-        self.copy(f"take {next_share_dir} {trace.resolve()}; rag_add")
+        try:
+            print(f"Kept privately: {keep_trace(trace)}")
+        except OSError as error:
+            print(f"Could not keep trace: {error}")
 
     def copy(self, what):
         try:
@@ -256,10 +274,10 @@ class TraceBrowser:
     def on_char(self, char):
         if char == b'h':
             self.print_help()
-        elif char == b'c':
+        elif char in (b'c', b't'):
             self.copy_trace_file_path()
-        elif char == b't':
-            self.copy_take_command()
+        elif char == b'k':
+            self.keep_current_trace()
         elif char == b'd':
             self.delete_current_trace()
         elif char == b'j':
