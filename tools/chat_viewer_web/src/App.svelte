@@ -1,7 +1,7 @@
 <!-- Gippity took dibs -->
 <script lang="ts">
   import type { Message, ResponseStats } from './lib/types'
-  import { parseTraceText, tracePatches, type PatchRecord } from './lib/trace-parse'
+  import { parseTraceText, tracePatches, traceReviews, type PatchRecord, type ReviewRecord } from './lib/trace-parse'
   import { scrollToHash, setupHashListener } from './lib/hash-nav'
   import { getTimestampInfo } from './lib/timestamp-utils'
   import MessageView from './components/MessageView.svelte'
@@ -73,6 +73,7 @@
     return getTimestampInfo(filename)
   })
 
+  let reviews: ReviewRecord[] = $state([])
   let patches: PatchRecord[] = $state([])
 
   // Detect if this is an AskRewrite trace and extract data for preview
@@ -120,6 +121,7 @@ async function loadTrace(url: string) {
       // single JSON document (agent / shell / raw-completion traces).
       const parsed = parseTraceText(await res.text())
       messages = parsed.messages
+      reviews = traceReviews(parsed.records)
       patches = tracePatches(parsed.records)
 
       const hasTraceWideStats = formatResponseStats(parsed.responseStats).length > 0
@@ -301,6 +303,15 @@ async function loadTrace(url: string) {
       {/each}
     </div>
     <TimingsSummary {messages} />
+    {#each reviews as review}
+      <section class="mt-6 rounded-lg border border-fuchsia-400/30 bg-gray-900">
+        <h3 class="px-4 py-2 text-sm font-semibold text-fuchsia-300">
+          Review
+          <span class="ml-2 text-gray-400">{[review.author, review.created_at].filter(Boolean).join(' · ')}</span>
+        </h3>
+        <div class="px-4 pb-4 whitespace-pre-wrap break-words">{review.content}</div>
+      </section>
+    {/each}
 
   {/if}
 </main>

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseTraceText, parseJsonlRecords, recordToMessage, tracePatches } from './trace-parse.ts'
+import { parseTraceText, parseJsonlRecords, recordToMessage, tracePatches, traceReviews } from './trace-parse.ts'
 import { normalizeStats, formatResponseStats } from './response-stats.ts'
 import { timingSummaries } from './timings-summary.ts'
 
@@ -138,5 +138,15 @@ test('patches come only from explicit records, preserving whitespace and order',
   assert.deepEqual(tracePatches(parseTraceText(jsonlTrace).records), [])
   const parsed = parseTraceText([jsonlTrace, ...patches.map(record => JSON.stringify(record))].join('\n'))
   assert.deepEqual(tracePatches(parsed.records), patches)
+  assert.deepEqual(parsed.messages, parseTraceText(jsonlTrace).messages)
+})
+
+test('review notes stay in order outside the conversation', () => {
+  const reviews = [
+    { type: 'review', author: 'Wes', created_at: '2026-12-20T04:00:00-06:00', content: 'one\ntwo' },
+    { type: 'review', content: 'another look' },
+  ]
+  const parsed = parseTraceText([jsonlTrace, ...reviews.map(r => JSON.stringify(r))].join('\n'))
+  assert.deepEqual(traceReviews(parsed.records), reviews)
   assert.deepEqual(parsed.messages, parseTraceText(jsonlTrace).messages)
 })

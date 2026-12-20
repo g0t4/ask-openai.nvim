@@ -71,6 +71,19 @@ export function modelFromRecords(records: TraceRecord[]): string | undefined {
   return undefined
 }
 
+export interface ReviewRecord extends TraceRecord {
+  type: 'review'
+  content: string
+  author?: string
+  created_at?: string
+}
+
+export function traceReviews(records: TraceRecord[]): ReviewRecord[] {
+  return records.filter((r): r is ReviewRecord => r.type === 'review' && typeof r.content === 'string' &&
+    (r.author === undefined || typeof r.author === 'string') &&
+    (r.created_at === undefined || typeof r.created_at === 'string'))
+}
+
 export interface PatchRecord extends TraceRecord {
   type: 'patch'
   title?: string
