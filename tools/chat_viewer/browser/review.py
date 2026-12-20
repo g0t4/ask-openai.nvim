@@ -10,6 +10,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 
+from tools.chat_viewer import TRACE_NOTES
+
+
 def matches_snapshot(source: Path, saved: Path) -> bool:
     """Allow extra annotation records, but never mistake a longer chat for this snapshot."""
     with source.open("rb") as original, saved.open("rb") as copy:
@@ -25,7 +28,7 @@ def matches_snapshot(source: Path, saved: Path) -> bool:
                 record = json.loads(line)
             except ValueError:
                 return False
-            if not isinstance(record, dict) or record.get("type") not in ("review", "summary", "recap", "annotation"):
+            if not isinstance(record, dict) or record.get("type") not in TRACE_NOTES:
                 return False
         return True
 

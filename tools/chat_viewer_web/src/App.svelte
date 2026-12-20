@@ -312,7 +312,7 @@ async function loadTrace(url: string) {
         {#if review.type === 'annotation' && review.prompt}
           <div class="px-4 pb-2 font-semibold whitespace-pre-wrap break-words">{review.prompt}</div>
         {/if}
-        <div class="px-4 pb-4 whitespace-pre-wrap break-words">{review.content}</div>
+        <div class="px-4 pb-4 whitespace-pre-wrap break-words">{review.type === 'critique' && review.content.trim() === '[]' ? 'No findings.' : review.content}</div>
       </section>
     {/each}
 

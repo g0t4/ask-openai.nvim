@@ -112,3 +112,38 @@ def test_list_dump_and_changed_or_cancelled_trace_never_persist_partial_answers(
     monkeypatch.setattr(annotation, "ask", Mock(side_effect=KeyboardInterrupt))
     bt.on_char(b"S")
     assert not browser.private_traces_dir().exists()
+
+
+@pytest.mark.parametrize(("override", "expected"), [(None, "qwen4-35b-a3b"), ("glimmer", "glimmer")])
+def test_blind_critique_matches_model_without_showing_names_or_prior_judgments(trace, monkeypatch, override, expected):
+    records = [
+        {"type": "message", "message": {"role": "user", "content": "Ask Qwen4 to check foo"}},
+        {"type": "message", "message": {"role": "assistant", "name": "IdentifyingName",
+                                        "content": "Qwen4-35B-A3B and Glimmer agree"},
+         "metadata": {"response": {"model": "qwen4-35b-a3b"}}},
+        {"type": "patch", "patch": "evidence", "author": "IdentifyingName"},
+    ]
+    trace.write_text("".join(json.dumps(r) + "\n" for r in records))
+    original = trace.read_bytes()
+    saved = browser.keep_trace(trace)
+    browser.append_review(saved, "biased judgment")
+    client = Mock()
+    client.stream.side_effect = lambda _: iter([AIMessageChunk(content="[]", response_metadata={"finish_reason": "stop"})])
+    connect = Mock(return_value=client)
+    monkeypatch.setattr(models, "connect", connect)
+    bt = browser.TraceBrowser(str(trace.parent), profile=override)
+    bt.index = bt.traces.index(trace)
+    for key in (b"C", b"C", b"k"):
+        bt.on_char(key)
+    assert connect.call_args.args[1] == expected
+    request = str(client.stream.call_args.args[0]).lower()
+    assert "check foo" in request and "evidence" in request
+    assert all(x not in request for x in ("qwen", "glimmer", "identifyingname", "biased judgment"))
+    assert trace.read_bytes() == original
+    assert list(saved.parent.iterdir()) == [saved]
+    dto = viewer.load_trace_messages_from_path(saved)
+    assert [note["type"] for note in dto.reviews] == ["review", "critique", "critique"]
+    assert dto.reviews[-1]["content"] == "[]"
+    output = StringIO()
+    viewer.render_trace_to_console(Console(file=output, width=120, color_system=None), dto)
+    assert output.getvalue().rstrip().endswith("No findings.")

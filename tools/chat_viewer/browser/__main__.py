@@ -17,7 +17,7 @@ from typing import List, Optional
 from tools.chat_viewer.humanize import humanize_size, relative_age
 
 from wes.printing.tree_wrapper import TreeWrapper
-from tools.chat_viewer.browser import annotation
+from tools.chat_viewer.browser import annotation, critique
 from tools.chat_viewer.browser.review import append_record, append_review, edit_review, latest_review, matches_snapshot, replace_review
 from tools.chat_viewer.browser.cli import build_parser, enable_argcomplete
 
@@ -127,7 +127,7 @@ def resolve_trace_directory(passed_dir: str | None) -> Path:
 
 class TraceBrowser:
 
-    def __init__(self, passed_dir: str|None, *, profile=annotation.GLIMMER.name) -> None:
+    def __init__(self, passed_dir: str|None, *, profile=None) -> None:
         """
         Args:
             passed_dir: either a path to a folder, or a directory name in the ~/.local/state/nvim/ask-openai/[name] where traces are automatically captured
@@ -155,8 +155,10 @@ class TraceBrowser:
         table.add_row("k", "keep a private copy in ~/knowledge/traces")
         table.add_row("r", "edit your latest private review or start one (JSONL)")
         table.add_row("R", "append a new review in $EDITOR (blank cancels)")
-        table.add_row("s / S", f"summarize / recap for resumption ({self.profile})")
-        table.add_row("m", f"ask {self.profile} about this trace in $EDITOR")
+        model = self.profile or annotation.GLIMMER.name
+        table.add_row("C", f"blind critique, including strengths ({self.profile or 'original model if available'})")
+        table.add_row("s / S", f"summarize / recap for resumption ({model})")
+        table.add_row("m", f"ask {model} about this trace in $EDITOR")
         table.add_row("d", "delete current trace (trash)")
         table.add_row("Enter", "open current trace in chat_viewer")
         table.add_row("a", "open current trace in chat_viewer with --all flag")
@@ -265,7 +267,9 @@ class TraceBrowser:
             print("No trace to annotate.")
             return
         try:
-            if key == b"s":
+            if key == b"C":
+                kind, prompt = "critique", critique.PROMPT
+            elif key == b"s":
                 kind, prompt = "summary", annotation.SUMMARY
             elif key == b"S":
                 kind, prompt = "recap", annotation.RECAP
@@ -377,7 +381,7 @@ class TraceBrowser:
             self.keep_current_trace()
         elif char in (b'r', b'R'):
             self.review_current_trace(new=char == b'R')
-        elif char in (b's', b'S', b'm'):
+        elif char in (b's', b'S', b'm', b'C'):
             self.annotate_current_trace(char)
         elif char == b'd':
             self.delete_current_trace()

@@ -12,6 +12,7 @@ from pathlib import Path
 from rich.console import Console, Group
 from rich.align import Align
 from rich.syntax import Syntax
+from tools.chat_viewer import TRACE_NOTES
 from tools.chat_viewer.message_panel import construct_message_panel
 from wes.syntax import load_palette, markdown_tables
 from wes.syntax.highlighting import highlight_source
@@ -573,7 +574,7 @@ def load_trace_messages_from_path(trace_file: Path) -> TraceDTO:
             if "message" in r and "type" in r and r["type"] == "message"
         ]
         patches = [r for r in records if r["type"] == "patch"]
-        reviews = [r for r in records if r["type"] in ("review", "summary", "recap", "annotation")
+        reviews = [r for r in records if r["type"] in TRACE_NOTES
                    and isinstance(r.get("content"), str)]
         return TraceDTO(messages=messages, model_name=model_name, patches=patches, reviews=reviews)
 
@@ -1610,7 +1611,10 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
             _console.print(Text(byline, style="cyan"))
         if review["type"] == "annotation" and isinstance(review.get("prompt"), str):
             _console.print(Text(review["prompt"], style="bold"))
-        _console.print(Text(review["content"]))
+        content = review["content"]
+        if review["type"] == "critique" and content.strip() == "[]":
+            content = "No findings."
+        _console.print(Text(content))
 
 
 class CenteredOutput:

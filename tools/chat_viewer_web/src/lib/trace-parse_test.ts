@@ -147,6 +147,7 @@ test('review notes stay in order outside the conversation', () => {
     { type: 'summary', model: 'glimmer', content: 'Summary' },
     { type: 'recap', model: 'glimmer', content: 'Next steps' },
     { type: 'annotation', prompt: 'Why?', model: 'glimmer', content: 'Reasons' },
+    { type: 'critique', model: 'glimmer', content: '[]' },
     { type: 'review', content: 'another look' },
   ]
   const parsed = parseTraceText([jsonlTrace, ...reviews.map(r => JSON.stringify(r))].join('\n'))
