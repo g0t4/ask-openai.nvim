@@ -177,6 +177,11 @@ function PredictionsFrontend.ask_for_prediction(params)
 
         ---@type StreamingFrontend
         local frontend = {
+            trace_record = function()
+                if this_prediction.abandoned and not this_prediction.trace_snapshot then return end
+                return require("ask-openai.predictions.trace_patch").record(
+                    this_prediction.trace_snapshot, this_prediction.completion and this_prediction.completion.content or "")
+            end,
             on_parsed_data_sse = on_parsed_data_sse,
             on_curl_exited_successfully = on_curl_exited_successfully,
             explain_error = explain_error,

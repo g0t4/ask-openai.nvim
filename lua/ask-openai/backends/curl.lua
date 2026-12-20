@@ -122,6 +122,7 @@ _G.CompletionsEndpoints = {
 ---@field on_curl_exited_successfully OnCurlExitedSuccessfully
 ---@field explain_error ExplainError
 ---@field trace? AgentTrace
+---@field trace_record? fun(): table?
 
 --- Called once after a successful transport drain, including any usage-only tail.
 ---@param request CurlRequest

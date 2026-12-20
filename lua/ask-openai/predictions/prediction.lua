@@ -5,6 +5,7 @@ local CursorController = require "ask-openai.predictions.cursor_controller"
 local FIMPerformance = require("ask-openai.predictions.fim_performance")
 local markdown_strip = require("ask-openai.predictions.markdown_strip")
 local edit_alignment = require("ask-openai.predictions.edit_alignment")
+local trace_patch = require("ask-openai.predictions.trace_patch")
 local diff_lines = require("ask-openai.frontends.diff_lines")
 
 ---@class Prediction
@@ -28,6 +29,7 @@ local diff_lines = require("ask-openai.frontends.diff_lines")
 ---@field replace_end_col_base0: integer?    -- buffer col to replace to (exclusive)
 ---@field _original_conceallevel: integer?   -- saved conceallevel for diff display
 ---@field _original_concealcursor: string?   -- saved concealcursor for diff display
+---@field trace_snapshot? table
 ---@field line_edit? EditAligned
 ---@field has_prediction boolean
 ---@field abandoned boolean         # user aborted prediction
@@ -135,6 +137,7 @@ local function pending_edit(self, cursor)
     local buffer = progress and progress.buffer or vim.api.nvim_buf_get_lines(self.bufnr, 0, -1, false)
     local text = markdown_strip.strip_inline_backticks(self.completion and self.completion.content or "")
     local edit = edit_alignment.align(text, buffer, progress and progress.cursor or cursor.line_base0)
+    self.trace_snapshot = trace_patch.aligned(buffer, edit)
     if not progress then return edit end
     self.remaining = ""
     if not edit or edit.insertion_line_base0 ~= progress.start then return nil end
@@ -162,6 +165,7 @@ function Prediction:fim_fixes()
     if self.accepted_all then
         lines = {}
     elseif self:is_verbatim() then
+        self.trace_snapshot = trace_patch.literal(self.trace_snapshot, self.bufnr, cursor, self.completion and self.completion.content or "")
         local text = self:prediction_text()
         lines = text == "" and {} or edit_alignment.split_lines(text)
     else

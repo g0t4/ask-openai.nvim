@@ -67,6 +67,20 @@ describe("completion_logger append-only JSONL trace", function()
         vim.fn.delete(temp_state, "rf")
     end)
 
+    it("appends one frontend patch after the response even with repeated done events", function()
+        local frontend = { trace_record = function() return { type = "patch", patch = "+  café  \n" } end }
+        local request = { type = "agents", start_time = 2000, body = {}, curl_accum = make_done_chat_accum("raw") }
+        completion_logger.log_sse_to_request(request, frontend)
+        completion_logger.log_sse_to_request(request, frontend)
+        local drained = false
+        vim.schedule(function() drained = true end)
+        assert.is_true(vim.wait(2000, function() return drained end))
+        local records = read_records(trace_path)
+        assert.equals(2, #records)
+        assert.equals("raw", records[1].message.content)
+        assert.same({ type = "patch", patch = "+  café  \n" }, records[2])
+    end)
+
     it("appends new records per turn and never rewrites the file", function()
         local frontend = { trace = { start_time = 2000 } }
         local system_message = TxChatMessage:system("be helpful")

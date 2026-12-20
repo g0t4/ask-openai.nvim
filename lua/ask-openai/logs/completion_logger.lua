@@ -241,15 +241,22 @@ function M.log_sse_to_request(request, frontend)
     end
 
     local completion_type = accumulated_completion.completion_type
-    if completion_type == "chat" then
-        vim.schedule(function()
-            M.save_records(request, frontend, build_chat_trace_records(request, frontend, accumulated_completion))
-        end)
-    elseif completion_type == "raw" then
-        vim.schedule(function()
-            M.save_records(request, frontend, build_raw_trace_records(request, frontend, accumulated_completion))
-        end)
-    end
+    local build = completion_type == "chat" and build_chat_trace_records
+        or completion_type == "raw" and build_raw_trace_records
+    if not build then return end
+    -- Queued after the frontend redraw. Keep the same append cursor across
+    -- repeated done/usage events without retaining the frontend in trace state.
+    vim.schedule(function()
+        local records = build(request, frontend, accumulated_completion)
+        if frontend.trace_record then
+            local extra = frontend.trace_record()
+            if extra then
+                extra._source = accumulated_completion
+                table.insert(records, extra)
+            end
+        end
+        M.save_records(request, frontend, records)
+    end)
 end
 
 M.save_records = save_records -- exposed for test stubbing; not part of the public API
