@@ -109,14 +109,14 @@ def test_review_key_keeps_notes_together_and_enter_replays_them(monkeypatch, tmp
     monkeypatch.setattr(browser_module, "edit_review", Mock(side_effect=["first\n  café", "next", "last"]))
     launch = Mock()
     monkeypatch.setattr(browser_module, "launch_chat_viewer", launch)
-    for key in (b"r", b"k", b"r", b"\n"):
+    for key in (b"r", b"k", b"R", b"\n"):
         browser.on_char(key)
     directory = tmp_path / "knowledge" / "traces"
     saved = directory / trace.name
     assert list(directory.iterdir()) == [saved]
     launch.assert_called_once_with(saved)
     private = browser_module.TraceBrowser(str(directory))
-    private.on_char(b"r")
+    private.on_char(b"R")
     assert trace.read_bytes() == original
     records = [json.loads(line) for line in saved.read_bytes().splitlines()]
     assert records[0] == json.loads(original)
@@ -137,3 +137,37 @@ def test_blank_or_failed_editor_leaves_nothing_behind(monkeypatch, tmp_path, edi
     (tmp_path / "abc.jsonl").touch()
     browser_module.TraceBrowser(str(tmp_path)).on_char(b"r")
     assert not (tmp_path / "knowledge" / "traces").exists()
+
+
+@pytest.mark.parametrize("from_private", [True, False])
+def test_r_edits_latest_own_review_preserving_other_records(monkeypatch, tmp_path, from_private):
+    import json
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "Wes")
+    directory = tmp_path / "knowledge" / "traces"
+    directory.mkdir(parents=True)
+    source = tmp_path / "123-trace.jsonl"
+    original = b'{"type":"message","message":{"role":"user","content":"hello"}}\n'
+    source.write_bytes(original)
+    saved = directory / source.name
+    prefix = original + b'{"type":"review","author":"Wes","content":"older"}\n'
+    current = {"type": "review", "author": "Wes", "content": "line one\n  café", "created_at": "then", "extra": 1}
+    suffix = b'{"type":"review","author":"Kit","content":"later"}\n'
+    saved.write_bytes(prefix + json.dumps(current).encode() + b"\n" + suffix)
+    browser = browser_module.TraceBrowser(str(directory if from_private else tmp_path))
+    browser.traces = [saved if from_private else source]
+    browser.index = 0
+    editor = Mock(return_value="revised")
+    monkeypatch.setattr(browser_module, "edit_review", editor)
+    browser.on_char(b"r")
+    editor.assert_called_once_with(current["content"])
+    result = saved.read_bytes()
+    assert result.startswith(prefix) and result.endswith(suffix)
+    assert json.loads(result[len(prefix):-len(suffix)]) == {**current, "content": "revised"}
+    assert source.read_bytes() == original
+    assert list(directory.iterdir()) == [saved]
+    for cancelled in ("", "   ", "revised"):
+        editor.return_value = cancelled
+        browser.on_char(b"r")
+        assert saved.read_bytes() == result
