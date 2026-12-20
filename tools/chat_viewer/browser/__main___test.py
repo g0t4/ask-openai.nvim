@@ -83,3 +83,13 @@ def test_keep_without_knowledge_home_leaves_source_alone(monkeypatch, tmp_path, 
     assert "Could not keep trace" in capsys.readouterr().out
     assert trace.read_text() == "data"
     assert not (tmp_path / "knowledge").exists()
+
+
+def test_private_keep_hint_appears_only_at_startup(tmp_path, capsys):
+    for name in ("one.jsonl", "two.jsonl"):
+        (tmp_path / name).touch()
+    browser = browser_module.TraceBrowser(str(tmp_path))
+    assert "Worth keeping?" in capsys.readouterr().out
+    browser.older()
+    browser.newer()
+    assert "Worth keeping?" not in capsys.readouterr().out

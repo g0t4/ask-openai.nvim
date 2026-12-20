@@ -118,6 +118,10 @@ class TraceBrowser:
 
         self.traces = find_trace_files(self.source_traces_dir)
         self.index = len(self.traces) - 1  # start at most recent
+        rich.print(
+            "[bold bright_magenta]♥ Worth keeping?[/]  [bold black on bright_cyan] k [/]"
+            "  [bright_green]Save a private copy[/] [bright_yellow]~/knowledge/traces[/] [bright_magenta]♥[/]"
+        )
         self.show_current()
 
     def print_help(self) -> None:
