@@ -1,7 +1,7 @@
 local files = require("ask-openai.helpers.files")
 local skills = require("ask-openai.frontends.skills")
 
---- Repo recaps: compressed saved threads in `<repo_root>/.agents/recaps/*.md`.
+--- Private recaps: compressed saved threads in `~/knowledge/recaps/*.md`.
 ---
 --- A recap is the resumable snapshot of ONE work topic (see the /recap and
 --- /update_recap skills). A `/resume_<name>` slash command inlines the recap's
@@ -13,26 +13,16 @@ local skills = require("ask-openai.frontends.skills")
 ---
 --- Tab completion on `/resume_` IS the picker: list_recap_names() feeds
 --- prompt_parser.SlashCommandCompletion, so `<TAB>` after `/resume_` shows
---- every recap in the repo. No separate picker UI needed.
----
---- One repo = one recaps directory: `.agents/recaps` (skills live in
---- `.agents/local/skills`; recaps deliberately have their own single spot --
---- other summary-ish directories are being consolidated into it).
+--- every saved recap. No separate picker UI needed.
 
 local M = {}
 
-M.RECAPS_DIR_RELATIVE = ".agents/recaps"
+M.RECAPS_DIR = "~/knowledge/recaps"
 M.RESUME_PREFIX = "/resume_"
 
---- The repo's recaps directory (absolute), or nil when unavailable
---- (not in a git repo, or no `.agents/recaps` yet).
 ---@return string|nil dir
 function M.get_recaps_dir()
-    local repo_root = files.get_repo_root()
-    if not repo_root then
-        return nil
-    end
-    local recaps_dir = repo_root .. "/" .. M.RECAPS_DIR_RELATIVE
+    local recaps_dir = vim.fn.expand(M.RECAPS_DIR)
     local is_directory = vim.fn.isdirectory(recaps_dir) == 1
     return is_directory and recaps_dir or nil
 end
@@ -81,7 +71,7 @@ end
 --- boundary-safe: it only matches commands delimited by whitespace/string
 --- edges, so "/resume_alpha" never matches inside "/resume_alpha-beta") and
 --- the contents are appended -- same shape as skills.expand_skill_slash_commands.
---- Each inlined recap is prefixed with a header carrying its repo-relative
+--- Each inlined recap is prefixed with a header carrying its private
 --- path, so the agent knows where the recap lives (e.g. for /update_recap
 --- later).
 ---
@@ -110,23 +100,27 @@ function M.expand_resume_slash_commands(text)
     -- still matches the "alpha" recap.
     local matched_resume_names = {}
     local unknown_recap_names = {}
-    for captured_name in text:gmatch(M.RESUME_PREFIX .. "([%w%-_%.]+)") do
-        local name_without_trailing_dots = captured_name:gsub("%.+$", "")
-        if known_names_by_name[name_without_trailing_dots] then
-            matched_resume_names[name_without_trailing_dots] = true
-        else
-            table.insert(unknown_recap_names, captured_name)
+    -- Only explicit commands can attach private notes. A file path or a
+    -- quoted example containing /resume_ must not pull in its contents.
+    for token in text:gmatch("%S+") do
+        local captured_name = token:match("^" .. M.RESUME_PREFIX .. "([%w%-_%.]+)$")
+        if captured_name then
+            local name_without_trailing_dots = captured_name:gsub("%.+$", "")
+            if known_names_by_name[name_without_trailing_dots] then
+                matched_resume_names[name_without_trailing_dots] = true
+            else
+                table.insert(unknown_recap_names, captured_name)
+            end
         end
     end
 
     -- Bare "/resume_" (no name chars, or nothing but whitespace after it):
-    local has_bare_resume_command = text:find(vim.pesc(M.RESUME_PREFIX) .. "[^%w%-_%.]") ~= nil
-        or text:match(vim.pesc(M.RESUME_PREFIX) .. "%s*$") ~= nil
+    local has_bare_resume_command = skills.strip_slash_command(text, M.RESUME_PREFIX)
     local has_unmatched_resume_command = #unknown_recap_names > 0 or has_bare_resume_command
     if has_unmatched_resume_command then
         local available_display = (#available_names > 0)
             and table.concat(available_names, ", ")
-            or "(none found in " .. M.RECAPS_DIR_RELATIVE .. ")"
+            or "(none found in " .. M.RECAPS_DIR .. ")"
         local problem_display = (#unknown_recap_names > 0)
             and ("no recap named '" .. table.concat(unknown_recap_names, "', '") .. "'")
             or "'/resume_' needs a recap name"
@@ -138,11 +132,11 @@ function M.expand_resume_slash_commands(text)
         if matched_resume_names[name] then
             local contents = read_recap_contents(name)
             if not contents then
-                error("AskAgent: recap file unreadable: " .. M.RECAPS_DIR_RELATIVE .. "/" .. name .. ".md")
+                error("AskAgent: recap file unreadable: " .. M.RECAPS_DIR .. "/" .. name .. ".md")
             end
-            -- Header carries the repo-relative path so the agent knows where
+            -- Header carries the private path so the agent knows where
             -- the recap lives from the get-go.
-            local header = "[Resumed thread - recap: " .. M.RECAPS_DIR_RELATIVE .. "/" .. name .. ".md]"
+            local header = "[Resumed thread - recap: " .. M.RECAPS_DIR .. "/" .. name .. ".md]"
             table.insert(recap_contents, header .. "\n" .. contents)
         end
     end

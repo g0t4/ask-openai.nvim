@@ -46,7 +46,7 @@ describe("SlashCommandCompletion", function()
         end
     end)
 
-    -- FYI listing recap NAMES scans .agents/recaps and completion runs on EVERY
+    -- FYI listing recap NAMES scans ~/knowledge/recaps and completion runs on EVERY
     -- keystroke, so the scan stays gated on a full "/resume_" lead
     it("only scans recap names once the lead includes all of /resume_", function()
         local leads_that_scan_recaps = { "/resume_", "/resume_alpha" }

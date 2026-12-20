@@ -2,54 +2,48 @@ require("ask-openai.helpers.test_setup").modify_package_path()
 local assert = require "luassert"
 local describe = require("devtools.tests.describe")
 
-local files = require("ask-openai.helpers.files")
 local recaps = require("ask-openai.frontends.recaps")
 local prompt_parser = require("ask-openai.frontends.context.prompt_parser")
 
 describe("recaps", function()
-    local original_get_repo_root = files.get_repo_root
-    local tmp_repo_root
+    local original_dir = recaps.RECAPS_DIR
+    local tmp_dir
 
-    --- Write a fixture recap file into the tmp repo.
+    --- Write a fixture recap file into the temporary directory.
     ---@param name string -- file stem (without .md)
     ---@param body string
     local function write_recap(name, body)
-        local path = tmp_repo_root .. "/.agents/recaps/" .. name .. ".md"
+        local path = tmp_dir .. "/" .. name .. ".md"
         local file = io.open(path, "w")
         file:write(body)
         file:close()
     end
 
     before_each(function()
-        -- * isolate from the REAL repo's .agents/recaps: every lookup goes
-        --   through files.get_repo_root, so patching it isolates the module
-        tmp_repo_root = vim.fn.tempname()
-        vim.fn.mkdir(tmp_repo_root .. "/.agents/recaps", "p")
+        tmp_dir = vim.fn.tempname()
+        recaps.RECAPS_DIR = tmp_dir
+        vim.fn.mkdir(tmp_dir, "p")
         write_recap("alpha", "ALPHA RECAP BODY")
         write_recap("alpha-beta", "ALPHA BETA RECAP BODY")
         write_recap("2026-12-10-window-work", "WINDOW WORK RECAP BODY")
         -- non-markdown files must be ignored by list_recap_names:
-        local notes_path = tmp_repo_root .. "/.agents/recaps/notes.txt"
+        local notes_path = tmp_dir .. "/notes.txt"
         local notes_file = io.open(notes_path, "w")
         notes_file:write("NOT A RECAP")
         notes_file:close()
-
-        files.get_repo_root = function()
-            return tmp_repo_root
-        end
     end)
 
     after_each(function()
-        files.get_repo_root = original_get_repo_root
-        vim.fn.delete(tmp_repo_root, "rf")
+        recaps.RECAPS_DIR = original_dir
+        vim.fn.delete(tmp_dir, "rf")
     end)
 
-    it("get_recaps_dir points at <repo_root>/.agents/recaps", function()
-        assert.are_equal(tmp_repo_root .. "/.agents/recaps", recaps.get_recaps_dir())
+    it("get_recaps_dir uses the shared directory", function()
+        assert.are_equal(tmp_dir, recaps.get_recaps_dir())
     end)
 
     it("get_recaps_dir is nil when the recaps dir does not exist", function()
-        vim.fn.delete(tmp_repo_root .. "/.agents/recaps", "rf")
+        vim.fn.delete(tmp_dir, "rf")
         assert.is_nil(recaps.get_recaps_dir())
     end)
 
@@ -60,13 +54,13 @@ describe("recaps", function()
         )
     end)
 
-    it("inlines a recap with its repo-relative path header, keeping the user's text", function()
+    it("inlines a recap with its private path header, keeping the user's text", function()
         local expanded_text, matched_resume_names =
             recaps.expand_resume_slash_commands("/resume_alpha continue with the migration")
 
         assert.is_true(expanded_text:find("ALPHA RECAP BODY", 1, true) ~= nil)
         -- the header tells the agent where the recap lives (for /update_recap later):
-        assert.is_true(expanded_text:find(".agents/recaps/alpha.md", 1, true) ~= nil)
+        assert.is_true(expanded_text:find(tmp_dir .. "/alpha.md", 1, true) ~= nil)
         -- the user's "what I want to do next" text survives:
         assert.is_true(expanded_text:find("continue with the migration", 1, true) ~= nil)
         -- the command itself is gone:
@@ -77,7 +71,7 @@ describe("recaps", function()
     it("a lone /resume_<name> message becomes just the recap (header + body)", function()
         local expanded_text = recaps.expand_resume_slash_commands("/resume_alpha")
         assert.are.equal(
-            "[Resumed thread - recap: .agents/recaps/alpha.md]\nALPHA RECAP BODY",
+            "[Resumed thread - recap: " .. tmp_dir .. "/alpha.md]\nALPHA RECAP BODY",
             expanded_text
         )
     end)
@@ -106,6 +100,13 @@ describe("recaps", function()
 
         local ok_with_space = pcall(recaps.expand_resume_slash_commands, "stuff /resume_ name")
         assert.is_false(ok_with_space)
+    end)
+
+    it("does not attach private recaps mentioned in paths or quoted examples", function()
+        local text = "see /tmp/resume_alpha and `/resume_alpha`"
+        local expanded, matched = recaps.expand_resume_slash_commands(text)
+        assert.are.equal(text, expanded)
+        assert.is_nil(next(matched))
     end)
 
     it("text without any /resume_ command is returned unchanged", function()
@@ -139,7 +140,7 @@ describe("recaps", function()
         assert.is_true(expanded_text:find("then we continue", 1, true) ~= nil)
     end)
 
-    it("tab completion offers every repo recap as /resume_<name>", function()
+    it("tab completion offers every shared recap as /resume_<name>", function()
         local completions = prompt_parser.SlashCommandCompletion("/resume_", "AskAgent /resume_", 17)
         -- FYI membership (not assert.are.same) b/c the list also carries the
         -- bare /resume_ hint plus every skill/static command

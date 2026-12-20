@@ -115,12 +115,11 @@ M.register_replacement_command("/ask-openai.nvim", function()
     return vim.fn.expand("~/repos/github/g0t4/ask-openai.nvim")
 end)
 
---- Whether to scan `.agents/recaps` and offer the repo's `/resume_<name>` list.
+--- Whether to scan `~/knowledge/recaps` and offer the shared `/resume_<name>` list.
 --- Only once the lead has typed ALL of "/resume_" -- i.e. the user picked the
 --- hint (or typed the prefix) and is now choosing WHICH recap to resume.
 --- Everything shorter ("/", "/r", "/res", "") skips the scan: completion runs
---- on EVERY keystroke and the scan is not free (it resolves the repo root and
---- reads a directory).
+--- on EVERY keystroke and the scan is not free (it reads a directory).
 ---@param lead string
 ---@return boolean should_list_recap_names
 local function lists_recap_names_for_lead(lead)
@@ -133,9 +132,9 @@ end
 -- Recap resuming works as a two-step picker via plain <TAB>:
 --   1. a top-level `/` (or `/r`, `/res`, ...) offers the bare `/resume_` HINT, so
 --      resuming is discoverable even if you forget the prefix exists
---   2. accepting that hint and tabbing again lists the repo's recap NAMES
+--   2. accepting that hint and tabbing again lists the shared recap NAMES
 --      (`/resume_<name>`), which is the picker itself
--- FYI the hint is a constant (free) while the name list scans `.agents/recaps`
+-- FYI the hint is a constant (free) while the name list scans `~/knowledge/recaps`
 -- (expensive), so names are only listed for a full "/resume_" lead -- see
 -- lists_recap_names_for_lead above.
 ---@param arglead string The current argument lead typed by the user.
@@ -177,7 +176,7 @@ function M.SlashCommandCompletion(arglead, cmdline, cursorpos)
         table.insert(result, recaps.RESUME_PREFIX)
     end
 
-    -- * add recap resume commands (/resume_<name>, repo .agents/recaps) --
+    -- * add recap resume commands (/resume_<name>, ~/knowledge/recaps) --
     --   tab completion IS the recap picker (no separate picker UI)
     --   only for a full "/resume_" lead (see function docs above)
     if should_list_recap_names then
@@ -241,7 +240,7 @@ function M.render(prompt)
     -- * inject skills first
     local rendered_prompt = skills.expand_skill_slash_commands(prompt)
 
-    -- * inline /resume_<recap> commands (repo .agents/recaps) -- same rails as
+    -- * inline /resume_<recap> commands (~/knowledge/recaps) -- same rails as
     --   skills: command stripped, recap contents appended, user text preserved
     rendered_prompt = recaps.expand_resume_slash_commands(rendered_prompt)
 

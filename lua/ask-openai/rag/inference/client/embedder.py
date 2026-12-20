@@ -8,8 +8,8 @@ logger = get_logger(__name__)
 
 # Encoder batch size. The server splits big requests into length-grouped sub-batches
 # (inference/server/qwen3_embeddings.py), so large batches amortize the fixed ~11ms
-# per-forward cost: measured ~3.5x throughput vs batch_size=8 on a 1000-chunk set
-# (see .agents/recaps/2026-12-rag-server-optimizations.md). One connection is reused
+# per-forward cost: measured ~3.5x throughput vs batch_size=8 on a 1000-chunk set.
+# One connection is reused
 # for all batches of a single encode call (server loops on requests until EOF).
 DEFAULT_ENCODE_BATCH_SIZE = 512
 
