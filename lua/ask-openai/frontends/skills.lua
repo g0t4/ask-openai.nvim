@@ -144,7 +144,7 @@ M.cached_skill_slash_commands = nil
 --- Internal loader that populates `M._skill_paths_by_name` and returns the command list.
 ---@return string[] List of slash commands (e.g., "/my_skill")
 local function _load_skill_slash_commands()
-    local global_skills_dir = vim.fn.expand("~/.agents/skills")
+    local global_skills_dir = vim.fn.expand("~/knowledge/skills")
     local paths = {}
     if vim.fn.isdirectory(global_skills_dir) == 1 then
         -- * global skill directories
@@ -170,12 +170,12 @@ local function _load_skill_slash_commands()
         end
     end
 
-    -- * repo‑specific skills: <repo_root>/.agents/local/skills
+    -- * repo‑specific skills: <repo_root>/.knowledge/local/skills
     local repo_root = files.get_repo_root()
     if not repo_root then
         return paths
     end
-    local repo_skills_dir = repo_root .. '/.agents/local/skills'
+    local repo_skills_dir = repo_root .. '/.knowledge/local/skills'
     if vim.fn.isdirectory(repo_skills_dir) ~= 1 then
         return paths
     end
