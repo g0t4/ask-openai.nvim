@@ -2,6 +2,10 @@
 description: commandline AI chat (thread) viewer written in python, used to review traces from this repo's agent harnesses/tools
 ---
 
+Render JSONL `type="patch"` records directly using `patch` (unified diff) or `summary` (no edit).
+Predictions capture the suggestion in `lua/ask-openai/predictions/trace_patch.lua`.
+Never reconstruct edits by parsing prompts or model output in the viewer.
+
 ## Key files:
 - <tools/chat_viewer> sub-directory with the code
 - <tools/chat_viewer/__main__.py> is the entrypoint + the bulk of the code
@@ -9,9 +13,7 @@ description: commandline AI chat (thread) viewer written in python, used to revi
 - <tools/chat_viewer/timings_test.py> tests for the timings module
 - <tools/chat_viewer/markdown_utils.py> helper for splitting H2 markdown sections
 - <tools/chat_viewer/markdown_utils_test.py> tests for markdown utils
-- <tools/chat_viewer/edit_prediction.py> Edit Predictions anchor alignment + `build_edit_patch`
-  (unified patch of the code shown before → after the suggestion; `b''` = no-op, `None` = unaligned)
-- TLDR Edit Predictions render through `wes.diff.side_by_side.render_side_by_side`
+- TLDR patches render through `wes.diff.side_by_side.render_side_by_side`
   (the `wes-diff -y` pipeline; `wes_package` installed in the repo `.venv`, editable
   from the dotfiles repo). See `.agents/recaps/2026-12-09-wes-diff-viewers.md`.
 
@@ -23,10 +25,10 @@ description: commandline AI chat (thread) viewer written in python, used to revi
 ## Usage
 
 - Traces are captured here initially:
-  ~/.local/state/nvim/ask-openai/{agents,fim,rewrite}
+  ~/.local/state/nvim/ask-openai/{agents,predictions,rewrite}
   - each frontend uses a different top level directory
     - `AgentsFrontend` => `agents` dir
-    - `PredictionsFrontend` => `fim` dir
+    - `PredictionsFrontend` => `predictions` dir
     - `RewriteFrontend` => `rewrite` dir
   - traces are captured and stored with unix timestamp as the prefix for the trace.json file:
     - For example `~/.local/state/nvim/ask-openai/agents/1779949218-trace.json`

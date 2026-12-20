@@ -41,11 +41,6 @@ from tools.chat_viewer.run_bash_formatter import commandline_equivalent_for_argv
 from tools.chat_viewer.xonsh_formatter import parse_run_xonsh_arguments
 from tools.chat_viewer.timings import AssistantMessageTimingsDTO, parse_timings_from_message, format_stats_line
 from tools.chat_viewer.timing_utils import parse_tool_call_timings
-from tools.chat_viewer.edit_prediction import (
-    CONTEXT_LINES,
-    build_edit_patch,
-    is_edit_prediction_prompt,
-)
 from tools.chat_viewer.theme import (
     header_bar,
     role_color,
@@ -153,12 +148,6 @@ EXCLUDED_CONTENT_HASHES: list[str] = [
     "8d81ff4c004007e887bee0462ab6e1de3d712c62d856c3b004b3771c1784501e",  # Here is context that's automatically provided, that MAY be relevant.
 ]
 
-FIM_PREFIX = "<|fim_prefix|>"
-FIM_MIDDLE = "<|fim_middle|>"
-FIM_SUFFIX = "<|fim_suffix|>"
-CURSOR_IS_HERE = "<|CURSOR_IS_HERE|>"
-
-
 @dataclass
 class TraceMessageDTO:
     """Standardized projection of a raw message dict for chat viewer consumers.
@@ -199,138 +188,20 @@ class TraceDTO:
 
     messages: list[TraceMessageDTO]
     model_name: str | None = None
+    patches: list[dict] = field(default_factory=list)
     # FYI this `timings` is just last_assistant_timings... I don't care about supporting this right now... if I do, I can move this into loader logic that maps this to the last assistant message object (raw/DTO)... tracking it here is super confusing, especially plural timings
     #   nice thing about this DTO is it brought out this oddity!
 
 
-def is_raw_completion_fim(data: dict) -> bool:
-    """Check if this is a raw completion trace with FIM marker."""
-    if not is_raw_completion_trace(data):
-        return False
-
-    request_body = data.get("request_body", {})
-    prompt = request_body.get("prompt", "")
-    return FIM_MIDDLE in prompt
-
-
-def _extract_fim_code_block(text: str) -> str | None:
-    """Extract the fenced code block containing the chat-style FIM cursor marker."""
-    for match in re.finditer(r"```[^\n]*\n(.*?)\n```", text, re.DOTALL):
-        code_block = match.group(1)
-        if CURSOR_IS_HERE in code_block:
-            return code_block
-    return None
-
-
-def _parse_native_fim(prompt: str, completion: str) -> dict | None:
-    """Parse native FIM (FIM_PREFIX/FIM_SUFFIX/FIM_MIDDLE tokens) into diff components."""
-    middle_idx = prompt.find(FIM_MIDDLE)
-    prefix_idx = prompt.find(FIM_PREFIX)
-    suffix_idx = prompt.find(FIM_SUFFIX)
-    if middle_idx < 0 or prefix_idx < 0 or suffix_idx < 0:
-        return None
-
-    # we skip everything before FIM_PREFIX (it's only used in repo level FIM where you have other files included before the FIM PSM request
-    # prefix is FIM_PREFIX until FIM_SUFFIX
-    prefix = prompt[prefix_idx + len(FIM_PREFIX):suffix_idx]
-    # suffix is FIM_SUFFIX until FIM_MIDDLE
-    suffix = prompt[suffix_idx + len(FIM_SUFFIX):middle_idx]
-    return {
-        "prefix": prefix,
-        "suffix": suffix,
-        "completion": completion,
-        "diff_type": "fim",
-    }
-
-
-def _parse_chat_style_fim(prompt: str, completion: str) -> dict | None:
-    """Parse chat-style FIM (CURSOR_IS_HERE marker in a fenced code block) into diff components."""
-    code_block = _extract_fim_code_block(prompt)
-    if code_block is None:
-        return None
-    # The code block's CURSOR_IS_HERE marker is the actual cursor position; the
-    # intro ("Please suggest text to replace <|CURSOR_IS_HERE|>:") also uses it,
-    # so grab the LAST occurrence (inside the code block).
-    cursor_idx = code_block.rfind(CURSOR_IS_HERE)
-    if cursor_idx < 0:
-        return None
-    prefix = code_block[:cursor_idx]
-    suffix = code_block[cursor_idx + len(CURSOR_IS_HERE):]
-    return {
-        "prefix": prefix,
-        "suffix": suffix,
-        "completion": completion,
-        "diff_type": "fim",
-    }
-
-
-def parse_fim_diff(prompt: str, completion: str) -> dict | None:
-    """Parse a FIM-style prompt into diff components (native or chat-style)."""
-    if CURSOR_IS_HERE in prompt:
-        return _parse_chat_style_fim(prompt, completion)
-    return _parse_native_fim(prompt, completion)
-
-
-def print_fim_diff(prompt: str, completion: str) -> None:
-    """Print a FIM completion diff (native FIM tokens or chat-style CURSOR_IS_HERE)."""
-    parsed = parse_fim_diff(prompt, completion)
-    if not parsed:
+def print_trace_patch(record: dict) -> None:
+    """Display the producer's unified patch verbatim, independent of the prompt."""
+    title = record.get("title") or "Patch"
+    _console.print(header_bar(f"TLDR - {title}", "green", _console.width))
+    if not record.get("patch"):
+        _console.print(Text(record.get("summary") or "No changes", style="dim"))
         return
 
-    # Edit Predictions replaced the FIM contract: the completion is an anchored
-    # edit of the code shown, not text filling a hole at the cursor.
-    if is_edit_prediction_prompt(prompt):
-        print_edit_prediction_diff(prompt, completion)
-        return
-
-    before_lines = parsed["prefix"].split("\n")
-    before_omitted = len(before_lines) - CONTEXT_LINES if len(before_lines) > CONTEXT_LINES else 0
-    prefix = "\n".join(before_lines[-CONTEXT_LINES:]) if before_omitted > 0 else parsed["prefix"]
-
-    after_lines = parsed["suffix"].split("\n")
-    after_omitted = len(after_lines) - CONTEXT_LINES if len(after_lines) > CONTEXT_LINES else 0
-    suffix = "\n".join(after_lines[:CONTEXT_LINES]) if after_omitted > 0 else parsed["suffix"]
-
-    old_text = prefix + suffix
-    new_text = prefix + completion + suffix
-
-    _console.print(header_bar("TLDR - FIM DIFF", "cyan", _console.width))
-    # FYI not a fan of both tree + console.print/rule uses... usually I like trees when I defer print until full output is built... meh for now
-    root = TreeWrapper.hidden_root()
-    if before_omitted or after_omitted:
-        root.add_with_markup("[dim] • Showing 10 lines of context before/after[/]")
-
-    # completions are always INSERTIONS only... so just mark it as green! no need to run a diff
-    final_text = Text(prefix) + Text(completion, style="bold italic green") + Text(suffix)
-    root.add(final_text)
-    root.blank_line()
-    _console.print(root)
-
-
-def print_edit_prediction_diff(prompt: str, completion: str) -> None:
-    """Print an Edit Predictions suggestion as a ``wes-diff -y`` side-by-side diff.
-
-    Unlike a FIM completion (an insertion at the cursor), the model leads with a
-    verbatim anchor line and its edit may *replace* lines, so the TLDR builds a
-    unified patch of the code shown before → after the edit and renders it through
-    ``wes.diff`` the same way the ``wes-diff`` command would.
-    """
-    _console.print(header_bar("TLDR - EDIT PREDICTION", "green", _console.width))
-    root = TreeWrapper.hidden_root()
-
-    patch = build_edit_patch(prompt, completion)
-    if patch is None:
-        root.add_with_markup("[yellow] • no anchor matched the code shown, so the suggestion is not aligned[/]")
-        root.add(Text(completion, style="bold italic green"))
-        root.blank_line()
-        _console.print(root)
-        return
-    if not patch:
-        root.add_with_markup("[dim] • the suggestion is identical to the code shown[/]")
-        root.blank_line()
-        _console.print(root)
-        return
-
+    patch = record["patch"].encode("utf-8")
     from wes.diff.side_by_side import render_side_by_side
 
     rendered = render_side_by_side(patch, width=_console.width, colored=True, word_diff=True)
@@ -338,36 +209,6 @@ def print_edit_prediction_diff(prompt: str, completion: str) -> None:
     # as styled segments without letting rich re-wrap them.
     _console.print(Text.from_ansi(rendered.decode("utf-8")), soft_wrap=True)
     _console.print()
-
-
-def find_fim_diff(messages: list[TraceMessageDTO]) -> tuple[str, str] | None:
-    """Find the FIM prompt + completion pair in messages for the diff summary.
-
-    Supports both native raw completions (``user_raw``/``assistant_raw`` with
-    ``FIM_MIDDLE``) and chat-style FIM (``user``/``assistant`` messages with the
-    ``CURSOR_IS_HERE`` marker).
-    """
-    if len(messages) < 2:
-        return None
-
-    # Native raw completion: user_raw (FIM_MIDDLE) followed by assistant_raw
-    first_msg = messages[0]
-    if first_msg.role == "user_raw" and FIM_MIDDLE in _extract_content(first_msg):
-        second_msg = messages[1]
-        if second_msg.role == "assistant_raw":
-            return _extract_content(first_msg), _extract_content(second_msg)
-
-    # Chat-style FIM: last user message w/ CURSOR_IS_HERE followed by an assistant message
-    last_user_idx = -1
-    for idx, msg in enumerate(messages):
-        if msg.role == "user" and CURSOR_IS_HERE in _extract_content(msg):
-            last_user_idx = idx
-    if last_user_idx < 0:
-        return None
-    for msg in messages[last_user_idx + 1:]:
-        if msg.role == "assistant":
-            return _extract_content(messages[last_user_idx]), _extract_content(msg)
-    return None
 
 
 REWRITE_SELECTION_MARKER = "Here is the code I selected:"
@@ -633,7 +474,6 @@ def get_model_name_from_jsonl_messages(records) -> str | None:
     assistant_records = [r for r in records if r["type"] == "message" and r["message"]["role"] == "assistant"]
     # _console.print(assistant_records)
     if not any(assistant_records):
-        print("none")
         return None
     first = assistant_records[0]
     # _console.print(first["metadata"])
@@ -730,7 +570,8 @@ def load_trace_messages_from_path(trace_file: Path) -> TraceDTO:
             for r in records
             if "message" in r and "type" in r and r["type"] == "message"
         ]
-        return TraceDTO(messages=messages, model_name=model_name)
+        patches = [r for r in records if r["type"] == "patch"]
+        return TraceDTO(messages=messages, model_name=model_name, patches=patches)
 
     with trace_file.open("r", encoding="utf-8") as f:
         data = json.load(f)
@@ -1748,10 +1589,8 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
     # vLLM's overall output rate includes prefill and is intentionally omitted.
 
     # show summaries at end since command line the last part shows first (unlike web viewer where summary is best at top)
-    fim_diff = find_fim_diff(messages)
-    if fim_diff:
-        prompt, completion = fim_diff
-        print_fim_diff(prompt, completion)
+    for record in trace.patches:
+        print_trace_patch(record)
 
     rewrite_diff = find_rewrite_diff(messages)
     if rewrite_diff:

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseTraceText, parseJsonlRecords, recordToMessage } from './trace-parse.ts'
+import { parseTraceText, parseJsonlRecords, recordToMessage, tracePatches } from './trace-parse.ts'
 import { normalizeStats, formatResponseStats } from './response-stats.ts'
 import { timingSummaries } from './timings-summary.ts'
 
@@ -128,4 +128,15 @@ test('JSONL preserves separate SGLang draft reports', () => {
     } }
   })
   assert.equal(normalizeStats(message)!.accepted, 3)
+})
+
+test('patches come only from explicit records, preserving whitespace and order', () => {
+  const patches = [
+    { type: 'patch', title: 'Prediction', patch: '--- a/buffer\n+++ b/buffer\n@@ -1,1 +1,1 @@\n-old\n+  café  \n' },
+    { type: 'patch', summary: 'No changes' }
+  ]
+  assert.deepEqual(tracePatches(parseTraceText(jsonlTrace).records), [])
+  const parsed = parseTraceText([jsonlTrace, ...patches.map(record => JSON.stringify(record))].join('\n'))
+  assert.deepEqual(tracePatches(parsed.records), patches)
+  assert.deepEqual(parsed.messages, parseTraceText(jsonlTrace).messages)
 })

@@ -2,6 +2,10 @@
 description: web-based chat (thread) viewer written with Svelte + Vite + Tailwind, used to review traces from this repo's agent harnesses/tools
 ---
 
+Render JSONL `type="patch"` records directly using `patch` (unified diff) or `summary` (no edit).
+Predictions capture the suggestion in `lua/ask-openai/predictions/trace_patch.lua`.
+Never reconstruct edits by parsing prompts or model output in the viewer.
+
 ## Key files:
 - <tools/chat_viewer_web> sub-directory with the code
 - <tools/chat_viewer_web/index.html> is the HTML entrypoint (just loads the Svelte app)
@@ -12,8 +16,6 @@ description: web-based chat (thread) viewer written with Svelte + Vite + Tailwin
 - <tools/chat_viewer_web/src/lib/hash-nav.ts> hash navigation utilities for deep linking
 - <tools/chat_viewer_web/src/lib/timestamp-utils.ts> timestamp extraction and formatting
 - <tools/chat_viewer_web/src/lib/patch-parser.ts> custom patch format parser (word diff)
-- <tools/chat_viewer_web/src/lib/edit-alignment.ts> Edit Predictions anchor alignment + `buildEditPatch`
-  (unified patch of the code shown before → after the suggestion; `''` = no-op, `null` = unaligned)
 - <tools/chat_viewer_web/src/lib/wes-diff/side-by-side.ts> TS port of `wes.diff` side-by-side
   (dotfiles `wes_package`), incl. a difflib SequenceMatcher port for python-viewer parity;
   returns a block model, not ANSI. Never trim completions before alignment (see AGENTS.md)
@@ -28,9 +30,7 @@ description: web-based chat (thread) viewer written with Svelte + Vite + Tailwin
 - `components/CodeBlock.svelte` - syntax highlighted code blocks (via highlight.js)
 - `components/ApplyPatch.svelte` - renders patch hunks with word-level diff
 - `components/LinkButton.svelte` - copy-to-clipboard link button with # anchor
-- `components/FimPreview.svelte` - FIM trace diff preview (green = completion)
-- `components/SideBySideDiff.svelte` - renders wes-diff side-by-side blocks (Edit Predictions TLDR)
-- `components/EditPredictionPreview.svelte` - Edit Predictions TLDR: buildEditPatch → SideBySideDiff
+- `components/SideBySideDiff.svelte` - renders wes-diff side-by-side blocks (patch TLDR)
 - `components/RewritePreview.svelte` - AskRewrite diff preview (red/green = changes)
 - `components/GitHubBrowser.svelte` - directory browser for GitHub-hosted traces
 - `components/LocalBrowser.svelte` - directory browser for local traces (dev-only)

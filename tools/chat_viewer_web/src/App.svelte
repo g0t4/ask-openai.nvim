@@ -1,17 +1,14 @@
 <!-- Gippity took dibs -->
 <script lang="ts">
   import type { Message, ResponseStats } from './lib/types'
-  import { parseTraceText } from './lib/trace-parse'
-  import { isEditPredictionPrompt } from './lib/edit-alignment'
+  import { parseTraceText, tracePatches, type PatchRecord } from './lib/trace-parse'
   import { scrollToHash, setupHashListener } from './lib/hash-nav'
   import { getTimestampInfo } from './lib/timestamp-utils'
-  import { extractContent } from './lib/types'
   import MessageView from './components/MessageView.svelte'
   import FileBrowser from './components/FileBrowser.svelte'
   import GitHubBrowser from './components/GitHubBrowser.svelte'
   import LocalBrowser from './components/LocalBrowser.svelte'
-  import FimPreview from './components/FimPreview.svelte'
-  import EditPredictionPreview from './components/EditPredictionPreview.svelte'
+  import SideBySideDiff from './components/SideBySideDiff.svelte'
   import RewritePreview from './components/RewritePreview.svelte'
   import ModelInfo from './components/ModelInfo.svelte'
   import TimingsSummary from './components/TimingsSummary.svelte'
@@ -52,7 +49,7 @@
     if (url.includes('question')) return ':AskAgent'
     if (url.includes('agents')) return ':AskAgent'
     if (url.includes('fim')) return ':AskPredict'
-    if (url.includes('predictions')) return ':AskPredict' // ':AskEditPredict' // TODO move this to a new handler for Edit Predictions that shows a diff final preview
+    if (url.includes('predictions')) return ':AskPredict'
     if (url.includes('shell')) return ':AskShell'
     return 'Chat Viewer'
   })
@@ -76,69 +73,7 @@
     return getTimestampInfo(filename)
   })
 
-  // Detect if this is a FIM trace and extract data for preview
-  //   Edit Predictions replaced FIM: its prompts are handled by editData instead
-  const isEditPrediction = $derived.by(
-    () => pageTitle === ':AskPredict' && messages.some(msg => msg.role === 'user' && isEditPredictionPrompt(extractContent(msg)))
-  )
-
-  const fimData = $derived.by(() => {
-    if (pageTitle !== ':AskPredict' || isEditPrediction || messages.length === 0) return null
-
-    // Find the last user message (actual prompt, not RAG context)
-    const lastUserMessage = messages.findLast(msg => msg.role === 'user')
-    if (!lastUserMessage) return null
-
-    // Check if it contains the FIM prompt
-    const content = typeof lastUserMessage.content === 'string' ? lastUserMessage.content : ''
-    // qwen native FIM uses <|fim_middle|>, deepseek native FIM uses ｜fim▁hole｜>,
-    // chat-style FIM (gptoss harmony / deepseek v4 flash) uses <|CURSOR_IS_HERE|>
-    const isFimPrompt =
-      content.includes('<|fim_middle|>') ||
-      content.includes('\uff5cfim\u2581hole\uff5c>') ||
-      content.includes('<|CURSOR_IS_HERE|>')
-    if (!isFimPrompt) return null
-
-    // Find the assistant's response
-    const assistantMessage = messages.find(msg => msg.role === 'assistant')
-    if (!assistantMessage) return null
-
-    // Extract the non-thinking content from assistant response
-    let assistantContent = ''
-    if (typeof assistantMessage.content === 'string') {
-      assistantContent = assistantMessage.content
-    } else if (Array.isArray(assistantMessage.content)) {
-      // Filter out thinking blocks
-      assistantContent = assistantMessage.content
-        .filter((block: any) => block.type === 'text')
-        .map((block: any) => block.text)
-        .join('')
-    }
-
-    return {
-      userMessage: content,
-      // No trim: the completion splices in verbatim, so its leading and
-      // trailing whitespace is part of the code (trimming mangles indented
-      // completions the same way it broke the edit-prediction anchor)
-      assistantResponse: assistantContent
-    }
-  })
-
-  // Edit Predictions: the completion is an anchored edit of the code shown, so the
-  // preview aligns it (see lib/edit-alignment) rather than splicing it at the marker
-  const editPrediction = $derived.by(() => {
-    if (!isEditPrediction) return null
-    const userMessage = messages.findLast(msg => msg.role === 'user' && isEditPredictionPrompt(extractContent(msg)))
-    if (!userMessage) return null
-    const assistantMessage = messages.find(msg => msg.role === 'assistant')
-    if (!assistantMessage) return null
-    return {
-      userMessage: extractContent(userMessage),
-      // No trim: the anchor line's leading indentation is significant, and
-      // trimming it can make the anchor match a different line (or nothing)
-      assistantResponse: extractContent(assistantMessage)
-    }
-  })
+  let patches: PatchRecord[] = $state([])
 
   // Detect if this is an AskRewrite trace and extract data for preview
   const rewriteData = $derived.by(() => {
@@ -185,6 +120,7 @@ async function loadTrace(url: string) {
       // single JSON document (agent / shell / raw-completion traces).
       const parsed = parseTraceText(await res.text())
       messages = parsed.messages
+      patches = tracePatches(parsed.records)
 
       const hasTraceWideStats = formatResponseStats(parsed.responseStats).length > 0
       if (parsed.model || hasTraceWideStats) {
@@ -342,11 +278,18 @@ async function loadTrace(url: string) {
         responseStats={messages.some(msg => msg.role === 'assistant' && formatResponseStats(msg).length) ? null : modelInfo.responseStats} />
     {/if}
 
-    {#if editPrediction}
-      <EditPredictionPreview userMessage={editPrediction.userMessage} assistantResponse={editPrediction.assistantResponse} />
-    {:else if fimData}
-      <FimPreview userMessage={fimData.userMessage} assistantResponse={fimData.assistantResponse} />
-    {/if}
+    {#each patches as record}
+      <section class="mb-6 rounded-lg border border-green-500/30 bg-gray-900 overflow-hidden">
+        <h3 class="px-4 py-2 bg-green-500/10 text-sm font-semibold text-green-400">TLDR - {record.title || 'Patch'}</h3>
+        <div class="p-2">
+          {#if record.patch}
+            <SideBySideDiff patch={record.patch} />
+          {:else}
+            <div class="text-sm text-gray-400">{record.summary || 'No changes'}</div>
+          {/if}
+        </div>
+      </section>
+    {/each}
 
     {#if rewriteData}
       <RewritePreview userMessage={rewriteData.userMessage} assistantResponse={rewriteData.assistantResponse} />

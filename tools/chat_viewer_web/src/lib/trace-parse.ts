@@ -71,6 +71,18 @@ export function modelFromRecords(records: TraceRecord[]): string | undefined {
   return undefined
 }
 
+export interface PatchRecord extends TraceRecord {
+  type: 'patch'
+  title?: string
+  patch?: string
+  summary?: string
+}
+
+export function tracePatches(records: TraceRecord[]): PatchRecord[] {
+  return records.filter((r): r is PatchRecord => r.type === 'patch' &&
+    (typeof r.patch === 'string' || (r.patch == null && typeof r.summary === 'string')))
+}
+
 export function parseJsonlRecords(text: string): ParsedTrace {
   const records: TraceRecord[] = []
   for (const line of text.split('\n')) {
@@ -135,9 +147,7 @@ export function parseTraceDocument(document: unknown): ParsedTrace {
   let messages: Message[] = data.request_body?.messages ?? []
   let format: ParsedTrace['format'] = 'agent-trace'
 
-  // Native FIM / raw /completions trace: { request_body: { prompt }, content }
-  //   there are no chat messages — synthesize a user/assistant pair so the FIM
-  //   preview and message list work like a chat completion trace.
+  // Display a raw completion as a user/assistant pair.
   const rawPrompt = (data.request_body as Record<string, unknown> | undefined)?.prompt
   const rawContent = (document as Record<string, unknown> | null)?.content
   if (rawPrompt) {
