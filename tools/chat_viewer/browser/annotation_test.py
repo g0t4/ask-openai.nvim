@@ -117,7 +117,7 @@ def test_list_dump_and_changed_or_cancelled_trace_never_persist_partial_answers(
 @pytest.mark.parametrize(("override", "expected"), [(None, "qwen4-35b-a3b"), ("glimmer", "glimmer")])
 def test_blind_critique_matches_model_without_showing_names_or_prior_judgments(trace, monkeypatch, override, expected):
     records = [
-        {"type": "message", "message": {"role": "user", "content": "Ask Qwen4 to check foo"}},
+        {"type": "message", "message": {"role": "user", "content": "Ask Qwen4 to check foo in chatgptprojects"}},
         {"type": "message", "message": {"role": "assistant", "name": "IdentifyingName",
                                         "content": "Qwen4-35B-A3B and Glimmer agree"},
          "metadata": {"response": {"model": "qwen4-35b-a3b"}}},
@@ -138,7 +138,7 @@ def test_blind_critique_matches_model_without_showing_names_or_prior_judgments(t
     assert connect.call_args.args[1] == expected
     request = str(client.stream.call_args.args[0]).lower()
     assert "check foo" in request and "evidence" in request
-    assert all(x not in request for x in ("qwen", "glimmer", "identifyingname", "biased judgment"))
+    assert all(x not in request for x in ("qwen", "glimmer", "chatgpt", "identifyingname", "biased judgment"))
     assert trace.read_bytes() == original
     assert list(saved.parent.iterdir()) == [saved]
     dto = viewer.load_trace_messages_from_path(saved)

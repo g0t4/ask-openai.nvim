@@ -54,7 +54,7 @@ def blind(records: list[dict], names: set[str]) -> list[dict]:
     exact = "|".join(re.escape(name) for name in sorted(aliases, key=len, reverse=True))
     pattern = re.compile(
         rf"(?<![a-z0-9])(?:{exact}|(?:muse|glimmer|qwen|deepseek|inkling|claude|codex|gemma|"
-        r"chatgpt|gpt|gemini|llama|glm|opus|sonnet|haiku)(?:[0-9][a-z0-9.-]*|[-.][a-z0-9.-]+)?|meta[- ](?:ai|models)|"
+        r"chatgpt[a-z]*|gpt|gemini|llama|glm|opus|sonnet|haiku)(?:[0-9][a-z0-9.-]*|[-.][a-z0-9.-]+)?|meta[- ](?:ai|models)|"
         r"openai|anthropic)(?:(?-i:[A-Z])[a-z0-9]*)?(?![a-z0-9])", re.IGNORECASE)
     labels = {}
 
