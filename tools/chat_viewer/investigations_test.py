@@ -94,3 +94,13 @@ def test_batch_markers_in_unfinished_automatic_investigation():
         "    ↳ 2 · Assistant · 1 tool call",
     ]
     assert any(line.startswith("╭") and "3:" in line for line in lines)
+
+
+def test_reasoning_header_shows_count_without_a_second_marker():
+    msg = call("inspect")
+    msg["tool_calls"].extend(call("search")["tool_calls"])
+    msg["reasoning_content"] = "Looking in two places"
+    output = StringIO()
+    viewer.render_messages_to_console(Console(file=output, width=90), [msg])
+    assert output.getvalue().count("2 tool calls") == 1
+    assert "↳" not in output.getvalue()

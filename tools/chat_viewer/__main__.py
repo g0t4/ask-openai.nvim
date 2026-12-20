@@ -1441,6 +1441,9 @@ def get_message_title(msg: TraceMessageDTO, idx: int) -> str:
         else:
             label = msg.role.upper()
         title = f"{idx}: {icon} {label}"
+        if msg.role == "assistant" and msg.tool_calls and not msg.partial:
+            from wes.printing.message_panel import tool_count
+            title += " · " + tool_count(len(msg.tool_calls))
     if msg.output_json:
         title = f"{title} (output.json)"
     return title
