@@ -39,7 +39,10 @@ local function range(start, length)
     return string.format("%d,%d", start + (length > 0 and 1 or 0), length)
 end
 
-function M.record(snapshot, content)
+---@param prediction Prediction
+function M.record(prediction)
+    local snapshot = prediction.trace_snapshot
+    local content = prediction.completion and prediction.completion.content or ""
     local record = { type = "patch", title = "Prediction" }
     if content == "" then
         record.summary = "No completion text"
@@ -56,7 +59,10 @@ function M.record(snapshot, content)
             record.summary = "No changes"
         else
             local n = #s.leading + #s.trailing
-            local rows = { "--- a/buffer", "+++ b/buffer",
+            -- Keep the lexer hint without leaking directories or injecting header lines.
+            local name = prediction.trace_filename:gsub("%c", "_")
+            if name == "" then name = "buffer" end
+            local rows = { "--- a/" .. name, "+++ b/" .. name,
                 string.format("@@ -%s +%s @@", range(s.start, n + #s.before), range(s.start, n + #after)) }
             local function append(prefix, lines)
                 for _, line in ipairs(lines) do rows[#rows + 1] = prefix .. line end

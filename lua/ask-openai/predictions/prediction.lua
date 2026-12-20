@@ -29,6 +29,7 @@ local diff_lines = require("ask-openai.frontends.diff_lines")
 ---@field replace_end_col_base0: integer?    -- buffer col to replace to (exclusive)
 ---@field _original_conceallevel: integer?   -- saved conceallevel for diff display
 ---@field _original_concealcursor: string?   -- saved concealcursor for diff display
+---@field trace_filename string
 ---@field trace_snapshot? table
 ---@field line_edit? EditAligned
 ---@field has_prediction boolean
@@ -67,6 +68,8 @@ function Prediction.new(params)
         error("YOU MUST PASS BUFFER NUMBER (bufnr) when creating a prediction now")
     end
     self.bufnr = params.bufnr
+    -- Logging can finish after the source buffer has been renamed or wiped.
+    self.trace_filename = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(self.bufnr), ":t")
     self.abandoned = false
     self.skip_text_changed_from_accept_suggestion = false
     self.started_content = false

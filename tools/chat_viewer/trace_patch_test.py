@@ -27,3 +27,17 @@ def test_only_recorded_patches_render_in_order(tmp_path):
     ])
     assert output.count("TLDR") == 2
     assert output.index("original") < output.index("recorded") < output.index("No matching anchor")
+
+
+def test_prediction_patch_colors_python_keywords_and_function_names_differently():
+    from rich.text import Text
+
+    patch = "--- a/example.py\n+++ b/example.py\n@@ -1,2 +1,2 @@\n def demo():\n-    return 1\n+    return 2\n"
+    output = StringIO()
+    console = Console(file=output, width=120, color_system="truecolor", force_terminal=True, no_color=False)
+    viewer.render_trace_to_console(console, viewer.TraceDTO(messages=[], patches=[{"patch": patch}]))
+    rendered = Text.from_ansi(output.getvalue())
+    for offset in (rendered.plain.index("def demo"), rendered.plain.rindex("def demo")):
+        keyword = rendered.get_style_at_offset(console, offset).color
+        function = rendered.get_style_at_offset(console, offset + 4).color
+        assert keyword and function and keyword != function

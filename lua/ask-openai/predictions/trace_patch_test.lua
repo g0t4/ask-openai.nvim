@@ -4,8 +4,9 @@ local Prediction = require("ask-openai.predictions.prediction")
 local trace = require("ask-openai.predictions.trace_patch")
 
 describe("Prediction trace patch", function()
-    local function preview(lines, row, text, col)
+    local function preview(lines, row, text, col, path)
         local buf = buffers.new_buffer_with_lines(lines)
+        if path then vim.api.nvim_buf_set_name(buf, path) end
         vim.api.nvim_win_set_cursor(0, { row, col or 0 })
         local p = Prediction.new({ bufnr = buf })
         p.completion = { completion_type = col and "raw" or "chat", content = text }
@@ -13,9 +14,18 @@ describe("Prediction trace patch", function()
         return p
     end
 
-    local function record(p)
-        return trace.record(p.trace_snapshot, p.completion.content)
-    end
+    local record = trace.record
+
+    it("keeps just the original basename in both headers after buffer deletion", function()
+        local p = preview({ "a", "old", "end" }, 2, "a\nnew\nend", nil, vim.fn.tempname() .. "/my file.lua")
+        vim.api.nvim_buf_delete(p.bufnr, { force = true })
+        assert.matches("--- a/my file.lua\n+++ b/my file.lua\n@@", record(p).patch, 1, true)
+    end)
+
+    it("keeps control characters out of literal prediction headers", function()
+        local p = preview({ "ab" }, 1, "x", 1, vim.fn.tempname() .. "/bad\nname.py")
+        assert.matches("--- a/bad_name.py\n+++ b/bad_name.py\n@@", record(p).patch, 1, true)
+    end)
 
     it("captures the full suggestion across partial accepts and a late anchor", function()
         local p = preview({ "a", "old", "end" }, 2, "a\n  café foo")
