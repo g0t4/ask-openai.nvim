@@ -1,0 +1,75 @@
+"""Investigation layout for full JSONL traces and incremental raw-message views."""
+
+
+def mark_work(records):
+    # Automatic investigations have no opening tool. The final summary is
+    # already back in the parent. While streaming, follow the request flag.
+    ranges = {
+        r["begin_sequence"]: r["result_sequence"]
+        for r in records
+        if r.get("type") == "context_investigation"
+        and r.get("projection") == "automatic"
+    }
+    automatic = active = False
+    end = None
+    reset = False
+    for record in records:
+        if record.get("type") in ("turn_start", "turn_end", "context_reset"):
+            reset = True
+            automatic = active = False
+            end = None
+        if record.get("type") != "message" or "message" not in record:
+            continue
+        msg = record["message"]
+        seq = record.get("sequence")
+        meta = record.get("metadata") or {}
+        if meta.get("automatic") or meta.get("investigating"):
+            automatic = True
+        if seq in ranges:
+            end = ranges[seq]
+        if end is not None:
+            active = seq != end
+            if not active:
+                end = None
+                automatic = False
+        elif automatic and msg.get("role") == "assistant":
+            active = bool(msg.get("tool_calls"))
+        if active or reset:
+            record = {
+                **record,
+                "message": {**msg, "_investigating": active, "_turn_start": reset},
+            }
+            reset = False
+        yield record
+
+
+def nested_messages(messages):
+    # Match the live display: start after the opening result, finish after
+    # the closing result. A rejected boundary must not change indentation.
+    active = False
+    pending = {}
+    for msg in messages:
+        if msg.role == "system" or msg.raw.get("_turn_start"):
+            active = False
+            pending.clear()
+        yield active or bool(msg.raw.get("_investigating"))
+        if msg.role == "assistant" and len(msg.tool_calls) == 1:
+            call = msg.tool_calls[0]
+            name = call.get("function", {}).get("name")
+            if name in ("begin_investigation", "conclude_investigation"):
+                pending[call.get("id")] = name
+        elif msg.role == "tool":
+            name = pending.pop(msg.tool_call_id, None) or msg.raw.get("name")
+            if name not in ("begin_investigation", "conclude_investigation"):
+                continue
+            if str(msg.content).startswith(
+                (
+                    "ValueError:",
+                    "Call this investigation",
+                    "Skipped.",
+                    "Tool not executed",
+                    "Tool execution interrupted",
+                )
+            ):
+                continue
+            active = name == "begin_investigation"

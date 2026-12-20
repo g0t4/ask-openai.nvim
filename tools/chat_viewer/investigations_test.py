@@ -1,0 +1,96 @@
+from io import StringIO
+
+from rich.console import Console
+from tools.chat_viewer import __main__ as viewer
+from tools.chat_viewer.investigations import mark_work, nested_messages
+
+
+def call(name):
+    return {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {
+                "id": name,
+                "type": "function",
+                "function": {"name": name, "arguments": "{}"},
+            }
+        ],
+    }
+
+
+def test_manual_investigation_in_full_trace_and_live_suffix():
+    messages = [
+        call("begin_investigation"),
+        {"role": "tool", "tool_call_id": "begin_investigation", "content": "open"},
+        {"role": "assistant", "content": "inside"},
+        call("conclude_investigation"),
+        {"role": "tool", "tool_call_id": "conclude_investigation", "content": "done"},
+        {"role": "assistant", "content": "outside"},
+    ]
+    assert list(nested_messages(map(viewer.as_trace_message, messages))) == [
+        False,
+        False,
+        True,
+        True,
+        True,
+        False,
+    ]
+    for index, indent in [(2, 4), (5, 0)]:
+        output = StringIO()
+        viewer.render_messages_to_console(
+            Console(file=output, width=80),
+            [messages[index]],
+            start_index=index + 1,
+            context_messages=messages,
+        )
+        assert output.getvalue().index("╭") == indent
+
+
+def test_auto_summary_returns_to_main_margin():
+    records = [
+        dict(type="message", sequence=i, message=m)
+        for i, m in enumerate(
+            [
+                {"role": "user", "content": "task"},
+                call("inspect"),
+                {"role": "tool", "content": "found"},
+                {"role": "assistant", "content": "answer"},
+            ]
+        )
+    ]
+    records.append(
+        dict(
+            type="context_investigation",
+            projection="automatic",
+            begin_sequence=1,
+            result_sequence=3,
+        )
+    )
+    assert [r["message"].get("_investigating", False) for r in mark_work(records)] == [
+        False,
+        True,
+        True,
+        False,
+    ]
+    assert "_investigating" not in records[1]["message"]
+
+
+def test_batch_markers_in_unfinished_automatic_investigation():
+    first = call("inspect")
+    first["tool_calls"].extend(call("search")["tool_calls"])
+    records = [
+        {"type": "message", "metadata": {"investigating": True}, "message": first},
+        {"type": "message", "message": call("again")},
+        {"type": "message", "message": {"role": "assistant", "content": "finished"}},
+    ]
+    output = StringIO()
+    viewer.render_messages_to_console(
+        Console(file=output, width=90), [r["message"] for r in mark_work(records)]
+    )
+    lines = output.getvalue().splitlines()
+    assert [line.rstrip() for line in lines if "↳" in line] == [
+        "    ↳ 1 · Assistant · 2 tool calls",
+        "    ↳ 2 · Assistant · 1 tool call",
+    ]
+    assert any(line.startswith("╭") and "3:" in line for line in lines)

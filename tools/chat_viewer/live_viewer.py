@@ -87,7 +87,8 @@ class TraceDirectoryWatcher:
                 return None
             if path.suffix == ".jsonl":
                 records = list(load_jsonl_records(path))
-                messages = [r["message"] for r in records if isinstance(r, dict) and r.get("type") == "message" and "message" in r]
+                from tools.chat_viewer.investigations import mark_work
+                messages = [r["message"] for r in mark_work(records)]
                 model_name = get_model_name_from_jsonl_messages(records)
             else:
                 data = json.loads(path.read_text(encoding="utf-8"))

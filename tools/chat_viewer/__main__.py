@@ -566,12 +566,12 @@ def load_trace_messages_from_path(trace_file: Path) -> TraceDTO:
         print(f"File not found: {trace_file}")
         sys.exit(1)
     if str(trace_file).endswith(".jsonl"):
+        from tools.chat_viewer.investigations import mark_work
         records = list(load_jsonl_records(trace_file))
         model_name = get_model_name_from_jsonl_messages(records)
         messages = [ \
             TraceMessageDTO.from_dict(hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(r))
-            for r in records
-            if "message" in r and "type" in r and r["type"] == "message"
+            for r in mark_work(records)
         ]
         patches = [r for r in records if r["type"] == "patch"]
         reviews = [r for r in records if r["type"] in TRACE_NOTES
@@ -1416,9 +1416,7 @@ def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
         root.add(_markdown(insert_newlines(content)))
         root.blank_line()
 
-    # Tool calls are rendered inside their merged result box (post-fact review),
-    # not here. So an assistant message that only made tool calls (no reasoning
-    # or content) collapses to nothing and the bubble is skipped.
+    # print_message renders tool-only requests as a one-line batch marker.
     has_content = bool(reasoning or content)
     if not has_content:
         return None
@@ -1462,7 +1460,7 @@ def is_model_input(role: str) -> bool:
     return role in ("user", "user_raw", "tool", "system", "developer")
 
 
-def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict[str, Any]], *, full_width: bool = False):
+def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict[str, Any]], *, full_width: bool = False, investigating=False):
     msg = deepcopy(msg)  # some builders progressively strip key/value pairs off msg.raw and then use a final generic dump for the rest, so clone first so we don't wipe out the message that we might need to use elsewhere
     # TBH I'd prefer each builder handle its own title so we don't need the hack for empty titles on tool result messages
     title = get_message_title(msg, idx)
@@ -1479,6 +1477,10 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
             root = build_user_message(msg)
 
     if root is None:
+        if msg.role == "assistant" and msg.tool_calls:
+            from wes.printing.message_panel import tool_batch_marker
+            marker = tool_batch_marker(len(msg.tool_calls), number=idx)
+            _console.print(Padding(marker, (0, 0, 0, 4), expand=False) if investigating else marker)
         return
 
     is_tool = msg.role == "tool"
@@ -1491,6 +1493,9 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
     )
     if is_tool:
         panel = Padding(panel, (0, 0, 0, 4), expand=False)
+    if investigating:
+        inset = min(4, max(0, (_console.width - 12) // 2))
+        panel = Padding(panel, (0, inset, 0, inset), expand=False)
     _console.print(panel)
     _console.print()  # blank line between messages
 
@@ -1514,8 +1519,14 @@ def render_messages_to_console(console, messages, *, start_index=1, context_mess
         requests_by_id = build_tool_call_requests_by_id( \
             messages if context is None else context
         )
+        from tools.chat_viewer.investigations import nested_messages
+        nested = nested_messages(messages if context is None else context)
+        if context is not None:
+            for _ in range(start_index - 1):
+                next(nested, False)
         for index, message in enumerate(messages, start=start_index):
-            print_message(message, index, requests_by_id, full_width=full_width)
+            print_message(message, index, requests_by_id, full_width=full_width,
+                          investigating=next(nested, False))
     finally:
         _console = previous_console
 
