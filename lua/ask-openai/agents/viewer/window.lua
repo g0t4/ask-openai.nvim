@@ -83,7 +83,6 @@ function AgentWindow.new()
     -- the per-write eval cost. We already compute the exact fold ranges
     -- ourselves (LinesBuilder fold marks -> BufferController.folds), so manual
     -- + reapply-from-that-list-after-each-replace is equivalent and cheaper.
-    -- See .agents/todos/investigate-nvim-harness-streaming-text-sluggish.md
     vim.opt_local.foldmethod = "manual"
     vim.opt_local.foldenable = true
     vim.opt_local.foldlevel = 0 -- CLOSE all folds with higher number, thus 0 == ALL (equiv to zM => foldenable + foldlevel=0)

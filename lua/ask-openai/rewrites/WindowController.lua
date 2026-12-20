@@ -85,7 +85,7 @@ function WindowController0Indexed:buffer()
     -- must persist across calls. A fresh controller per call silently dropped it
     -- (fold ranges never survived a replace, and expr folding read an empty list
     -- every evaluation => folds never rendered while still paying full foldexpr
-    -- cost; see .agents/todos/investigate-nvim-harness-streaming-text-sluggish.md)
+    -- cost).
     local cached = self._buffer_controller
     if cached and cached.buffer_number == buffer_number then
         return cached
