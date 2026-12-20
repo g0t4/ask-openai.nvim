@@ -17,7 +17,8 @@ from typing import List, Optional
 from tools.chat_viewer.humanize import humanize_size, relative_age
 
 from wes.printing.tree_wrapper import TreeWrapper
-from tools.chat_viewer.browser.review import append_review, edit_review, latest_review, matches_snapshot, replace_review
+from tools.chat_viewer.browser import annotation
+from tools.chat_viewer.browser.review import append_record, append_review, edit_review, latest_review, matches_snapshot, replace_review
 from tools.chat_viewer.browser.cli import build_parser, enable_argcomplete
 
 def private_traces_dir() -> Path:
@@ -126,7 +127,7 @@ def resolve_trace_directory(passed_dir: str | None) -> Path:
 
 class TraceBrowser:
 
-    def __init__(self, passed_dir: str|None) -> None:
+    def __init__(self, passed_dir: str|None, *, profile=annotation.GLIMMER.name) -> None:
         """
         Args:
             passed_dir: either a path to a folder, or a directory name in the ~/.local/state/nvim/ask-openai/[name] where traces are automatically captured
@@ -134,6 +135,7 @@ class TraceBrowser:
 
         self.source_traces_dir = resolve_trace_directory(passed_dir)
 
+        self.profile = profile
         self.reviewed: dict[Path, Path] = {}
         self.traces = find_trace_files(self.source_traces_dir)
         self.index = len(self.traces) - 1  # start at most recent
@@ -153,6 +155,8 @@ class TraceBrowser:
         table.add_row("k", "keep a private copy in ~/knowledge/traces")
         table.add_row("r", "edit your latest private review or start one (JSONL)")
         table.add_row("R", "append a new review in $EDITOR (blank cancels)")
+        table.add_row("s / S", f"summarize / recap for resumption ({self.profile})")
+        table.add_row("m", f"ask {self.profile} about this trace in $EDITOR")
         table.add_row("d", "delete current trace (trash)")
         table.add_row("Enter", "open current trace in chat_viewer")
         table.add_row("a", "open current trace in chat_viewer with --all flag")
@@ -255,11 +259,46 @@ class TraceBrowser:
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             print(f"Could not save review: {error}")
 
+    def annotate_current_trace(self, key: bytes) -> None:
+        trace = self.current_trace()
+        if not trace:
+            print("No trace to annotate.")
+            return
+        try:
+            if key == b"s":
+                kind, prompt = "summary", annotation.SUMMARY
+            elif key == b"S":
+                kind, prompt = "recap", annotation.RECAP
+            else:
+                kind, prompt = "annotation", edit_review(filename="question.md")
+                if not prompt.strip():
+                    return
+            with annotation.record_source(trace) as source:
+                saved = saved_snapshot(source)
+                selected = saved or source
+                before = selected.stat()
+                record = annotation.ask(selected, kind, prompt, self.profile)
+                after = selected.stat()
+                if (before.st_ino, before.st_mtime_ns) != (after.st_ino, after.st_mtime_ns):
+                    print("Trace changed during generation. Retry to annotate the latest version.")
+                    return
+                saved = saved or keep_trace(source)
+                append_record(saved, record)
+                self.reviewed[trace] = saved
+                print(f"{kind.title()} saved privately: {saved}")
+        except KeyboardInterrupt:
+            print("\nCancelled.")
+        except Exception as error:
+            # A failed local endpoint must not take down the interactive browser.
+            print(f"Could not annotate trace: {error}")
+
     def replay_path(self, trace: Path) -> Path:
         # Enter can show the new review without changing what copy/delete operate on.
         saved = self.reviewed.get(trace)
-        if saved and saved.is_file() and matches_snapshot(trace, saved):
-            return saved
+        if saved and saved.is_file():
+            with annotation.record_source(trace) as source:
+                if matches_snapshot(source, saved):
+                    return saved
         return trace
 
     def copy(self, what):
@@ -338,6 +377,8 @@ class TraceBrowser:
             self.keep_current_trace()
         elif char in (b'r', b'R'):
             self.review_current_trace(new=char == b'R')
+        elif char in (b's', b'S', b'm'):
+            self.annotate_current_trace(char)
         elif char == b'd':
             self.delete_current_trace()
         elif char == b'j':
@@ -395,7 +436,7 @@ def main() -> None:
     parser = build_parser()
     enable_argcomplete(parser)
     args = parser.parse_args()
-    browser = TraceBrowser(args.from_dir)
+    browser = TraceBrowser(args.from_dir, profile=args.profile)
     input_loop(browser)
 
 if __name__ == "__main__":

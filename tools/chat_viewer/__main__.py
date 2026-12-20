@@ -573,7 +573,8 @@ def load_trace_messages_from_path(trace_file: Path) -> TraceDTO:
             if "message" in r and "type" in r and r["type"] == "message"
         ]
         patches = [r for r in records if r["type"] == "patch"]
-        reviews = [r for r in records if r["type"] == "review" and isinstance(r.get("content"), str)]
+        reviews = [r for r in records if r["type"] in ("review", "summary", "recap", "annotation")
+                   and isinstance(r.get("content"), str)]
         return TraceDTO(messages=messages, model_name=model_name, patches=patches, reviews=reviews)
 
     with trace_file.open("r", encoding="utf-8") as f:
@@ -607,8 +608,8 @@ def get_model_name_from_legacy_nvim_trace(messages, data):
     # when I say legacy nvim I mean before (if we do) convert to langchain tooling in neovim
     # legacy nvim traces stored per model (after removing last_sse)
     # with last_sse (older format) the model was only stored for last assistant message via global last_sse
-    return messages[-1].raw.get("model") \
-        or data.get("last_sse", {}).get("model")
+    model = messages[-1].raw.get("model") if messages else None
+    return model or ((data.get("last_sse") or {}).get("model") if isinstance(data, dict) else None)
 
 
 def show_rest_of_request_body_properties(data):
@@ -1601,11 +1602,14 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
         print_rewrite_diff(old_text, new_text)
 
     for review in trace.reviews:
-        _console.print(header_bar("Review", "bright_magenta", _console.width))
-        byline = " · ".join(value for value in (review.get("author"), review.get("created_at"))
+        title = {"annotation": "Ask about trace"}.get(review["type"], review["type"].title())
+        _console.print(header_bar(title, "bright_magenta", _console.width))
+        byline = " · ".join(value for value in (review.get("author") or review.get("model"), review.get("created_at"))
                             if isinstance(value, str) and value)
         if byline:
             _console.print(Text(byline, style="cyan"))
+        if review["type"] == "annotation" and isinstance(review.get("prompt"), str):
+            _console.print(Text(review["prompt"], style="bold"))
         _console.print(Text(review["content"]))
 
 

@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 
 def matches_snapshot(source: Path, saved: Path) -> bool:
-    """Allow extra review records, but never mistake a longer chat for this snapshot."""
+    """Allow extra annotation records, but never mistake a longer chat for this snapshot."""
     with source.open("rb") as original, saved.open("rb") as copy:
         while chunk := original.read(65536):
             if chunk != copy.read(len(chunk)):
@@ -25,7 +25,7 @@ def matches_snapshot(source: Path, saved: Path) -> bool:
                 record = json.loads(line)
             except ValueError:
                 return False
-            if not isinstance(record, dict) or record.get("type") != "review":
+            if not isinstance(record, dict) or record.get("type") not in ("review", "summary", "recap", "annotation"):
                 return False
         return True
 
@@ -74,10 +74,10 @@ def replace_review(path: Path, previous: tuple[int, dict], content: str) -> None
             temporary.unlink(missing_ok=True)
 
 
-def edit_review(current: str = "") -> str:
+def edit_review(current: str = "", *, filename="review.md") -> str:
     editor = os.environ.get("EDITOR") or os.environ.get("VISUAL") or "nvim"
     with TemporaryDirectory() as directory:
-        draft = Path(directory) / "review.md"
+        draft = Path(directory) / filename
         draft.write_text(current + "\n" if current else "", encoding="utf-8")
         subprocess.run([*shlex.split(editor), str(draft)], check=True)
         return draft.read_text(encoding="utf-8").removesuffix("\n")
@@ -90,6 +90,10 @@ def append_review(path: Path, content: str) -> None:
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "content": content,
     }
+    append_record(path, record)
+
+
+def append_record(path: Path, record: dict) -> None:
     with path.open("ab+") as file:
         separator = b""
         if file.tell():

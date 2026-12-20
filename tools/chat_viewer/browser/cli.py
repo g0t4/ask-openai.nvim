@@ -13,6 +13,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         help="path or from_dir: fim, rewrite, agents",
     )
+    from wes.ai.profiles import GLIMMER, LOCAL_PROFILES
+
+    parser.add_argument("--profile", default=GLIMMER.name,
+                        choices=tuple(LOCAL_PROFILES),
+                        help="Local model for s (summary), S (recap) and m (custom question). Default %(default)s.")
     return parser
 
 
