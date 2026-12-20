@@ -189,6 +189,7 @@ class TraceDTO:
     messages: list[TraceMessageDTO]
     model_name: str | None = None
     patches: list[dict] = field(default_factory=list)
+    reviews: list[dict] = field(default_factory=list)
     # FYI this `timings` is just last_assistant_timings... I don't care about supporting this right now... if I do, I can move this into loader logic that maps this to the last assistant message object (raw/DTO)... tracking it here is super confusing, especially plural timings
     #   nice thing about this DTO is it brought out this oddity!
 
@@ -572,7 +573,8 @@ def load_trace_messages_from_path(trace_file: Path) -> TraceDTO:
             if "message" in r and "type" in r and r["type"] == "message"
         ]
         patches = [r for r in records if r["type"] == "patch"]
-        return TraceDTO(messages=messages, model_name=model_name, patches=patches)
+        reviews = [r for r in records if r["type"] == "review" and isinstance(r.get("content"), str)]
+        return TraceDTO(messages=messages, model_name=model_name, patches=patches, reviews=reviews)
 
     with trace_file.open("r", encoding="utf-8") as f:
         data = json.load(f)
@@ -1597,6 +1599,14 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
     if rewrite_diff:
         old_text, new_text = rewrite_diff
         print_rewrite_diff(old_text, new_text)
+
+    for review in trace.reviews:
+        _console.print(header_bar("Review", "bright_magenta", _console.width))
+        byline = " · ".join(value for value in (review.get("author"), review.get("created_at"))
+                            if isinstance(value, str) and value)
+        if byline:
+            _console.print(Text(byline, style="cyan"))
+        _console.print(Text(review["content"]))
 
 
 class CenteredOutput:

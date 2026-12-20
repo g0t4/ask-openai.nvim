@@ -17,6 +17,7 @@ from typing import List, Optional
 from tools.chat_viewer.humanize import humanize_size, relative_age
 
 from wes.printing.tree_wrapper import TreeWrapper
+from tools.chat_viewer.browser.review import append_review, edit_review, matches_snapshot
 from tools.chat_viewer.browser.cli import build_parser, enable_argcomplete
 
 def private_traces_dir() -> Path:
@@ -25,8 +26,6 @@ def private_traces_dir() -> Path:
 
 def keep_trace(trace: Path) -> Path:
     """Keep an independent snapshot. Repeated keys reuse identical copies."""
-    import filecmp
-
     directory = private_traces_dir()
     directory.mkdir(mode=0o700, exist_ok=True)
     suffix = "-trace.json" if trace.name.endswith("-trace.json") else trace.suffix
@@ -36,7 +35,7 @@ def keep_trace(trace: Path) -> Path:
         try:
             output = target.open("xb")
         except FileExistsError:
-            if target.is_file() and filecmp.cmp(trace, target, shallow=False):
+            if not target.is_symlink() and target.is_file() and matches_snapshot(trace, target):
                 return target
             continue
         try:
@@ -116,6 +115,7 @@ class TraceBrowser:
 
         self.source_traces_dir = resolve_trace_directory(passed_dir)
 
+        self.reviewed: dict[Path, Path] = {}
         self.traces = find_trace_files(self.source_traces_dir)
         self.index = len(self.traces) - 1  # start at most recent
         rich.print(
@@ -132,6 +132,7 @@ class TraceBrowser:
         table.add_row("q", "quit")
         table.add_row("c / t", "copy current trace path")
         table.add_row("k", "keep a private copy in ~/knowledge/traces")
+        table.add_row("r", "review privately in $EDITOR (JSONL, blank cancels)")
         table.add_row("d", "delete current trace (trash)")
         table.add_row("Enter", "open current trace in chat_viewer")
         table.add_row("a", "open current trace in chat_viewer with --all flag")
@@ -208,6 +209,30 @@ class TraceBrowser:
         except OSError as error:
             print(f"Could not keep trace: {error}")
 
+    def review_current_trace(self):
+        trace = self.current_trace()
+        if not trace or trace.suffix != ".jsonl":
+            print("Select a JSONL trace to review.")
+            return
+        try:
+            content = edit_review()
+            if not content.strip():
+                print("Review cancelled.")
+                return
+            saved = keep_trace(trace)
+            append_review(saved, content)
+            self.reviewed[trace] = saved
+            print(f"Review saved privately: {saved}")
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f"Could not save review: {error}")
+
+    def replay_path(self, trace: Path) -> Path:
+        # Enter can show the new review without changing what copy/delete operate on.
+        saved = self.reviewed.get(trace)
+        if saved and saved.is_file() and matches_snapshot(trace, saved):
+            return saved
+        return trace
+
     def copy(self, what):
         try:
             import subprocess, sys
@@ -226,14 +251,14 @@ class TraceBrowser:
     def show_chat(self):
         trace = self.current_trace()
         if trace:
-            launch_chat_viewer(trace)
+            launch_chat_viewer(self.replay_path(trace))
         else:
             print("No trace to display.")
 
     def show_chat_all(self):
         trace = self.current_trace()
         if trace:
-            launch_chat_viewer_all(trace)
+            launch_chat_viewer_all(self.replay_path(trace))
         else:
             print("No trace to display.")
 
@@ -282,6 +307,8 @@ class TraceBrowser:
             self.copy_trace_file_path()
         elif char == b'k':
             self.keep_current_trace()
+        elif char == b'r':
+            self.review_current_trace()
         elif char == b'd':
             self.delete_current_trace()
         elif char == b'j':

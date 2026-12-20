@@ -93,3 +93,47 @@ def test_private_keep_hint_appears_only_at_startup(tmp_path, capsys):
     browser.older()
     browser.newer()
     assert "Worth keeping?" not in capsys.readouterr().out
+
+
+def test_review_key_keeps_notes_together_and_enter_replays_them(monkeypatch, tmp_path):
+    import json
+    from datetime import datetime
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "Wes")
+    (tmp_path / "knowledge").mkdir()
+    trace = tmp_path / "123-trace.jsonl"
+    original = b'{"type":"message","message":{"role":"user","content":"hello"}}'
+    trace.write_bytes(original)
+    browser = browser_module.TraceBrowser(str(tmp_path))
+    monkeypatch.setattr(browser_module, "edit_review", Mock(side_effect=["first\n  café", "next", "last"]))
+    launch = Mock()
+    monkeypatch.setattr(browser_module, "launch_chat_viewer", launch)
+    for key in (b"r", b"k", b"r", b"\n"):
+        browser.on_char(key)
+    directory = tmp_path / "knowledge" / "traces"
+    saved = directory / trace.name
+    assert list(directory.iterdir()) == [saved]
+    launch.assert_called_once_with(saved)
+    private = browser_module.TraceBrowser(str(directory))
+    private.on_char(b"r")
+    assert trace.read_bytes() == original
+    records = [json.loads(line) for line in saved.read_bytes().splitlines()]
+    assert records[0] == json.loads(original)
+    assert [r["content"] for r in records[1:]] == ["first\n  café", "next", "last"]
+    for r in records[1:]:
+        assert r["type"] == "review" and r["author"] == "Wes"
+        assert datetime.fromisoformat(r["created_at"]).tzinfo
+    trace.write_bytes(original + b'\n{"type":"tools"}\n')
+    browser.on_char(b"\n")
+    launch.assert_called_with(trace)
+
+
+@pytest.mark.parametrize("editor", ["true", "false"])
+def test_blank_or_failed_editor_leaves_nothing_behind(monkeypatch, tmp_path, editor):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("EDITOR", editor)
+    (tmp_path / "knowledge").mkdir()
+    (tmp_path / "abc.jsonl").touch()
+    browser_module.TraceBrowser(str(tmp_path)).on_char(b"r")
+    assert not (tmp_path / "knowledge" / "traces").exists()
