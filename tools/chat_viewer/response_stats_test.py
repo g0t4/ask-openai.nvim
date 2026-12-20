@@ -50,3 +50,35 @@ def test_jsonl_projects_separate_sglang_draft_report():
     }
     message = viewer.hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record)
     assert parse_timings_from_message(message).formatted_acceptance_rate == "75%"
+
+
+def test_responses_trace_projects_content_blocks_and_langchain_usage(tmp_path, capsys):
+    import json
+    from io import StringIO
+    from rich.console import Console
+    from tools.chat_viewer import __main__ as viewer
+
+    record = {
+        "type": "message",
+        "message": {"role": "assistant", "content": [
+            {"type": "text", "text": "Pretty ", "index": 1},
+            {"type": "output_text", "text": "good overall."},
+        ]},
+        "metadata": {"response": {
+            "object": "response", "model_provider": "openai", "model_name": "mini",
+            "langchain_usage": {"input_tokens": 1929, "output_tokens": 199,
+                                "input_token_details": {"cache_read": 1792},
+                                "output_token_details": {"reasoning": 15}},
+        }},
+    }
+    path = tmp_path / "responses.jsonl"
+    path.write_text(json.dumps(record) + "\n")
+    trace = viewer.load_trace_messages_from_path(path)
+    assert not capsys.readouterr().out
+    stats = trace.messages[0].timings
+    assert (stats.backend, stats.input_tokens, stats.cached_tokens, stats.reasoning_tokens) == ("openai", 1929, 1792, 15)
+    for partial in (True, False):
+        trace.messages[0].partial = partial
+        output = StringIO()
+        viewer.render_messages_to_console(Console(file=output, width=100), trace.messages)
+        assert "Pretty good overall." in output.getvalue()

@@ -161,3 +161,17 @@ test('restored messages are labeled without rewriting the trace', () => {
   assert.deepEqual(recordToMessage(row), { ...message, restored: true })
   assert.equal('restored' in row.message, false)
 })
+
+test('Responses content blocks and LangChain usage render without a raw JSON dump', async () => {
+  const { extractContent } = await import('./types.ts')
+  const msg = recordToMessage({
+    type: 'message',
+    message: { role: 'assistant', content: [{ type: 'text', text: 'Pretty ' }, { type: 'output_text', text: 'good overall.' }] },
+    metadata: { response: { object: 'response', model_provider: 'openai',
+      langchain_usage: { input_tokens: 1929, output_tokens: 199, input_token_details: { cache_read: 1792 } } } },
+  })!
+  assert.equal(extractContent(msg), 'Pretty good overall.')
+  assert.equal(normalizeStats(msg)?.backend, 'openai')
+  assert.equal(normalizeStats(msg)?.cached, 1792)
+  assert.equal(extractContent({ role: 'assistant', content: [] }), '')
+})

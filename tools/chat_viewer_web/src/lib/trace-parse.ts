@@ -30,7 +30,8 @@ export function recordToMessage(record: TraceRecord): Message | null {
 
   // Backend is set by the trace writer when known; only default it when absent.
   if (message.backend == null) {
-    const backend = response.backend ?? metadata.backend
+    const backend = response.backend ?? metadata.backend ??
+      (response.object === 'response' && response.model_provider === 'openai' ? 'openai' : undefined)
     if (backend != null) message.backend = backend as string
   }
   // Show the model per message: it is handy to see it at a glance and to notice
@@ -39,6 +40,7 @@ export function recordToMessage(record: TraceRecord): Message | null {
   if (model != null) message.model = model as string
 
   const hasTimingData =
+    response.langchain_usage != null ||
     response.token_usage != null ||
     response.usage != null ||
     metadata.usage != null ||
@@ -49,7 +51,7 @@ export function recordToMessage(record: TraceRecord): Message | null {
 
   // langchain maps openai's `usage` to `response.token_usage` (and re-derives
   // its own `usage` with renamed fields), so take the original when available.
-  const usage = response.token_usage ?? response.usage ?? metadata.usage
+  const usage = response.token_usage ?? response.usage ?? metadata.usage ?? response.langchain_usage
   if (usage != null) message.usage = usage as ResponseStats['usage']
   if (response.metrics != null) message.metrics = response.metrics as ResponseStats['metrics']
   if (response.sglext != null) message.sglext = response.sglext as ResponseStats['sglext']

@@ -520,11 +520,12 @@ def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
         return raw_message
 
     response = metadata.get("response") or {}
-
     # FYI backend is set in traces by the nvim harness and the new ChatOpenAICompatible client
     # only set a default when the trace itself doesn't carry one
     if "backend" not in raw_message:
         backend = response.get("backend") or metadata.get("backend")
+        if not backend and response.get("object") == "response" and response.get("model_provider") == "openai":
+            backend = "openai"
         if backend:
             raw_message["backend"] = backend
 
@@ -532,30 +533,16 @@ def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
     if "model" in response:
         raw_message["model"] = response.get("model")
 
-    has_timing_data = (
-        "token_usage" in response
-        or "usage" in response
-        or "usage" in metadata
-        or "timings" in response
-        or "metrics" in response
-        or "sglext" in response
-    )
-    if not has_timing_data:
+    # Responses streams may only carry LangChain's normalized usage.
+    usage = (response.get("token_usage") or response.get("usage")
+             or metadata.get("usage") or response.get("langchain_usage"))
+    if usage is not None:
+        raw_message["usage"] = usage
+    elif not any(field in response for field in ("metrics", "timings", "sglext")):
         rich.print("[yellow]no timing data found in record.metadata, cannot find record's timing[/]")
         rich.print(record)
         return raw_message
 
-    # FYI metadata["usage"] is langchain's mapping if it was a langchain client (not original openai formatted usage)
-    # langchain takes openai's `usage` and returns it under `response.token_usage`
-    # likewise `metrics` is put under `response.metrics` (not renamed in this case)
-    # then langchain creates a new `usage` by transforming names in `response.token_usage`
-    # IOTW if I want the original `usage` then take it from `token_usage`
-    if "token_usage" in response:
-        raw_message["usage"] = response["token_usage"]
-    elif "usage" in response:
-        raw_message["usage"] = response["usage"]
-    elif "usage" in metadata:
-        raw_message["usage"] = metadata["usage"]
     for field in ("metrics", "timings", "sglext"):
         if field in response:
             raw_message[field] = response[field]
@@ -676,8 +663,31 @@ def _format_json(content: Any) -> str:
         return str(content)
 
 
+def _assistant_parts(content):
+    """Join adjacent text fragments before Markdown parsing, preserving image order."""
+    text = []
+    for block in content if isinstance(content, list) else [content]:
+        if isinstance(block, str):
+            text.append(block)
+        elif isinstance(block, dict):
+            kind = block.get("type")
+            if kind == "image_url":
+                if text:
+                    yield "".join(text)
+                    text.clear()
+                yield block
+            elif kind in (None, "text", "output_text", "refusal"):
+                value = block.get("refusal") if kind == "refusal" else block.get("text")
+                if isinstance(value, str):
+                    text.append(value)
+    if text:
+        yield "".join(text)
+
+
 def _extract_content(msg: TraceMessageDTO) -> Any:
     content = msg.content or ""
+    if msg.role in ("assistant", "assistant_raw"):
+        return "".join(part for part in _assistant_parts(content) if isinstance(part, str))
     if isinstance(content, dict) and "text" in content:
         return content["text"]
     return content
@@ -1367,14 +1377,24 @@ def _reasoning_row(text: Text) -> Table:
 def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
     root = TreeWrapper.hidden_root()
 
+    parts = [part for part in _assistant_parts(msg.content) if part]
+
+    def add_content():
+        for part in parts:
+            if isinstance(part, dict):
+                _add_mcp_image_item(root, deepcopy(part))
+            elif msg.partial:
+                root.add_no_markup(part)
+            else:
+                root.add(_markdown(insert_newlines(part)))
+
     if msg.partial:
         # Incomplete Markdown and tool arguments are displayed verbatim.
         reasoning = msg.reasoning_content
         if reasoning:
             root.add(_reasoning_row(Text(reasoning, style="bright_black italic")))
             root.blank_line()
-        if msg.content:
-            root.add_no_markup(msg.content)
+        add_content()
         for call in msg.tool_calls:
             function = call.get("function") or {}
             # Preserve the recognizable SSE boundary without parsing partial JSON.
@@ -1409,16 +1429,12 @@ def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
         root.add(_reasoning_row(reasoning_text))
         root.blank_line()
 
-    content = msg.content or ""
-    if content:
-        # FYI if markdown causes issues, get rid of it here...
-        #   perhaps look for ## or ``` before applying markdown? and even then if it confuses me to review what was generated then go back to no markdown in content
-        #   mostly I am worried about FIM/Rewrites, when this might obscure the changes the agent applied... but lets wait to see that before we worry about it...
-        root.add(_markdown(insert_newlines(content)))
+    if parts:
+        add_content()
         root.blank_line()
 
     # print_message renders tool-only requests as a one-line batch marker.
-    has_content = bool(reasoning or content)
+    has_content = bool(reasoning or parts)
     if not has_content:
         return None
 

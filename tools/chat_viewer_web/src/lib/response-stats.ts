@@ -9,7 +9,7 @@ export function optionalMetric(value: number | null | undefined, unit = ''): str
 }
 
 export const flatTimingBackends = ['llama-server', 'muse-inference']
-const knownBackends = [...flatTimingBackends, 'vllm', 'sglang']
+const knownBackends = [...flatTimingBackends, 'vllm', 'sglang', 'openai']
 
 // Traces record the backend that served the response; prefer it over inference.
 // Traces have spelled it both `llama-server` and `llama_server`, so normalize.

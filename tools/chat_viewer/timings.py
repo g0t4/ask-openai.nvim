@@ -6,6 +6,7 @@ from typing import Any, Literal
 from langchain_openai_compatible.stats import acceptance_rate, calculate_report_stats, uncached_tokens
 
 
+USAGE_BACKENDS = ("sglang", "vllm", "openai")
 FLAT_TIMING_BACKENDS = ("llama-server", "muse-inference")
 
 
@@ -22,7 +23,7 @@ class AssistantMessageTimingsDTO:
     predicted_ms: float = 0.0
     prompt_tokens_per_second: float = 0.0
     predicted_tokens_per_second: float = 0.0
-    backend: Literal["llama-server", "muse-inference", "vllm", "sglang"] = "llama-server"
+    backend: Literal["llama-server", "muse-inference", "vllm", "sglang", "openai"] = "llama-server"
     time_to_first_token_ms: float | None = None
     queue_time_ms: float | None = None
     generation_time_ms: float | None = None
@@ -175,7 +176,7 @@ def parse_timings_from_message(message: dict[str, Any] | None) -> AssistantMessa
     backend = stats.backend
     inp, out = stats.input, stats.output
     flat = backend in FLAT_TIMING_BACKENDS
-    if not flat and backend not in ("sglang", "vllm"):
+    if not flat and backend not in USAGE_BACKENDS:
         return None
     if flat and not report.get("timings"):
         return None
@@ -242,7 +243,7 @@ def format_timings_display(timings: AssistantMessageTimingsDTO | None) -> str:
 
     parts.append(" ".join(token_parts))
 
-    if timings.backend in ("vllm", "sglang"):
+    if timings.backend in USAGE_BACKENDS:
         if timings.time_to_first_token_ms is not None:
             parts.append(f"{_humanize_float(timings.time_to_first_token_ms)}ms TTFT")
         if timings.generation_time_ms is not None:
@@ -276,7 +277,7 @@ def format_stats_line(timings: AssistantMessageTimingsDTO | None, color: str = "
     if timings.cached_tokens is not None and timings.cached_tokens > 0:
         lines.append(f"[{color}]cached: {_humanize_int(timings.cached_tokens)} tokens[/]")
 
-    if timings.backend in ("vllm", "sglang"):
+    if timings.backend in USAGE_BACKENDS:
         uncached = timings.uncached_prompt_tokens
         input_label = "in (includes cached)" if uncached is None else "in"
         input_count = timings.prompt_tokens if uncached is None else uncached
@@ -312,7 +313,7 @@ def format_stats_line(timings: AssistantMessageTimingsDTO | None, color: str = "
         else:
             lines.append(f"[{color}]  draft: {_humanize_int(draft_accepted)} accepted ({_humanize_int(draft_accepted)} / {_humanize_int(timings.draft_tokens)} tokens)[/]")
 
-    if timings.backend in ("vllm", "sglang"):
+    if timings.backend in USAGE_BACKENDS:
         if timings.mean_acceptance_length is not None:
             lines.append(f"[{color}]    mean acceptance length: {_humanize_float(timings.mean_acceptance_length)} tokens[/]")
         for label, value, unit in (

@@ -1,6 +1,6 @@
 <!-- Gippity took dibs -->
 <script lang="ts">
-  import type { Message, ResponseStats } from './lib/types'
+  import { extractContent, type Message, type ResponseStats } from './lib/types'
   import { parseTraceText, tracePatches, traceReviews, type PatchRecord, type ReviewRecord } from './lib/trace-parse'
   import { scrollToHash, setupHashListener } from './lib/hash-nav'
   import { getTimestampInfo } from './lib/timestamp-utils'
@@ -90,21 +90,9 @@
     const assistantMessage = messages.find(msg => msg.role === 'assistant')
     if (!assistantMessage) return null
 
-    // Extract the non-thinking content from assistant response
-    let assistantContent = ''
-    if (typeof assistantMessage.content === 'string') {
-      assistantContent = assistantMessage.content
-    } else if (Array.isArray(assistantMessage.content)) {
-      // Filter out thinking blocks
-      assistantContent = assistantMessage.content
-        .filter((block: any) => block.type === 'text')
-        .map((block: any) => block.text)
-        .join('')
-    }
-
     return {
       userMessage: userContent,
-      assistantResponse: assistantContent
+      assistantResponse: extractContent(assistantMessage)
     }
   })
 

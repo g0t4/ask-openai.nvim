@@ -8,7 +8,7 @@ from rich.console import Console
 from tools.chat_viewer import __main__ as viewer
 
 
-@pytest.mark.parametrize("role", ["user", "tool"])
+@pytest.mark.parametrize("role", ["user", "tool", "assistant"])
 def test_image_blocks_render_in_order_without_mutating_messages(role):
     blocks = [
         {"type": "text", "text": "before image"},

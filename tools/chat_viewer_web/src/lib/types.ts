@@ -95,7 +95,7 @@ export interface RequestBody {
 export interface Message extends ResponseStats {
   restored?: boolean
   role: 'system' | 'developer' | 'user' | 'assistant' | 'tool'
-  content?: string | ContentObject
+  content?: string | ContentObject | (string | ContentObject)[]
   tool_calls?: ToolCall[]
   tool_call_id?: string
   reasoning_content?: string
@@ -151,6 +151,14 @@ export function extractContent(msg: Message): string {
   const content = msg.content
   if (!content) return ''
   if (typeof content === 'string') return content
+  if (Array.isArray(content) && msg.role === 'assistant') {
+    return content.map(block => {
+      if (typeof block === 'string') return block
+      if (block?.type === 'refusal') return block.refusal ?? ''
+      if (block?.type === 'image_url') return '[image]'
+      return block?.type == null || block.type === 'text' || block.type === 'output_text' ? block?.text ?? '' : ''
+    }).join('')
+  }
   if (typeof content === 'object' && 'text' in content) {
     return content.text ?? ''
   }
@@ -202,6 +210,7 @@ export interface RecordResponse {
   model?: string | null
   model_name?: string | null
   backend?: string | null
+  langchain_usage?: Usage | null
   token_usage?: Usage | null
   usage?: Usage | null
   metrics?: VllmMetrics | null
