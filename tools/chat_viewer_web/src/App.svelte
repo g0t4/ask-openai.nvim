@@ -306,9 +306,12 @@ async function loadTrace(url: string) {
     {#each reviews as review}
       <section class="mt-6 rounded-lg border border-fuchsia-400/30 bg-gray-900">
         <h3 class="px-4 py-2 text-sm font-semibold text-fuchsia-300">
-          Review
-          <span class="ml-2 text-gray-400">{[review.author, review.created_at].filter(Boolean).join(' · ')}</span>
+          {review.type === 'annotation' ? 'Ask about trace' : review.type[0].toUpperCase() + review.type.slice(1)}
+          <span class="ml-2 text-gray-400">{[review.author || review.model, review.created_at].filter(Boolean).join(' · ')}</span>
         </h3>
+        {#if review.type === 'annotation' && review.prompt}
+          <div class="px-4 pb-2 font-semibold whitespace-pre-wrap break-words">{review.prompt}</div>
+        {/if}
         <div class="px-4 pb-4 whitespace-pre-wrap break-words">{review.content}</div>
       </section>
     {/each}

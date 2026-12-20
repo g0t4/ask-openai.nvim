@@ -72,14 +72,19 @@ export function modelFromRecords(records: TraceRecord[]): string | undefined {
 }
 
 export interface ReviewRecord extends TraceRecord {
-  type: 'review'
+  type: 'review' | 'summary' | 'recap' | 'annotation'
+  model?: string
+  prompt?: string
   content: string
   author?: string
   created_at?: string
 }
 
 export function traceReviews(records: TraceRecord[]): ReviewRecord[] {
-  return records.filter((r): r is ReviewRecord => r.type === 'review' && typeof r.content === 'string' &&
+  return records.filter((r): r is ReviewRecord => ['review', 'summary', 'recap', 'annotation'].includes(r.type) &&
+    typeof r.content === 'string' &&
+    (r.model === undefined || typeof r.model === 'string') &&
+    (r.prompt === undefined || typeof r.prompt === 'string') &&
     (r.author === undefined || typeof r.author === 'string') &&
     (r.created_at === undefined || typeof r.created_at === 'string'))
 }

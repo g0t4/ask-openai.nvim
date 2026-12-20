@@ -144,6 +144,9 @@ test('patches come only from explicit records, preserving whitespace and order',
 test('review notes stay in order outside the conversation', () => {
   const reviews = [
     { type: 'review', author: 'Wes', created_at: '2026-12-20T04:00:00-06:00', content: 'one\ntwo' },
+    { type: 'summary', model: 'glimmer', content: 'Summary' },
+    { type: 'recap', model: 'glimmer', content: 'Next steps' },
+    { type: 'annotation', prompt: 'Why?', model: 'glimmer', content: 'Reasons' },
     { type: 'review', content: 'another look' },
   ]
   const parsed = parseTraceText([jsonlTrace, ...reviews.map(r => JSON.stringify(r))].join('\n'))
