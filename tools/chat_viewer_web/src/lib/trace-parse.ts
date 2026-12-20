@@ -21,6 +21,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 export function recordToMessage(record: TraceRecord): Message | null {
   const message = record.message
   if (!isObject(message) || typeof message.role !== 'string') return null
+  if (record.metadata?.restored === true) return { ...message, restored: true } as Message
   if (message.role !== 'assistant') return message as Message
 
   const metadata: RecordMetadata | null = isObject(record.metadata) ? record.metadata : null

@@ -93,6 +93,7 @@ export interface RequestBody {
 }
 
 export interface Message extends ResponseStats {
+  restored?: boolean
   role: 'system' | 'developer' | 'user' | 'assistant' | 'tool'
   content?: string | ContentObject
   tool_calls?: ToolCall[]

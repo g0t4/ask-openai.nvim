@@ -104,3 +104,29 @@ def test_reasoning_header_shows_count_without_a_second_marker():
     viewer.render_messages_to_console(Console(file=output, width=90), [msg])
     assert output.getvalue().count("2 tool calls") == 1
     assert "↳" not in output.getvalue()
+
+
+def test_restore_and_retry_wrap_only_inherited_messages(tmp_path, capsys):
+    import json
+
+    for kind, label in [("context_restore", "Restored conversation · [sample]"),
+                        ("context_fork", "Retry context · first.jsonl")]:
+        records = [
+            dict(type=kind, sequence=2, title="[sample]", source_trace="first.jsonl", message_count=2),
+            dict(type="message", sequence=3, message=dict(role="user", content="old question"),
+                 metadata=dict(restored=True, context_sequence=2)),
+            dict(type="message", sequence=4, message=dict(role="assistant", content="old answer"),
+                 metadata=dict(restored=True, context_sequence=2)),
+            dict(type="message", sequence=5, message=dict(role="user", content="new question")),
+            dict(type="message", sequence=6, message=dict(role="assistant", content="new answer"),
+                 metadata=dict(response=dict(model="current", usage={"total_tokens": 5}))),
+        ]
+        path = tmp_path / "sample.jsonl"
+        path.write_text("".join(json.dumps(r) + "\n" for r in records))
+        trace = viewer.load_trace_messages_from_path(path)
+        assert trace.model_name == "current"
+        assert not capsys.readouterr().out
+        output = StringIO()
+        viewer.render_messages_to_console(Console(file=output, width=90), trace.messages)
+        text = output.getvalue()
+        assert text.index(label) < text.index("old answer") < text.index("End restored context") < text.index("new question")

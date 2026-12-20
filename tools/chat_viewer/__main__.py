@@ -474,7 +474,8 @@ def load_jsonl_records(path: Path) -> Iterable[dict[str, Any]]:
 def get_model_name_from_jsonl_messages(records) -> str | None:
     # TODO turn this into a print_model_name so we dont pass it around
     # TODO lets take old formats and wrap them as records too? so I can pass records into the main loop to print messages (and then I can print other recrod info) and long term move to records
-    assistant_records = [r for r in records if r["type"] == "message" and r["message"]["role"] == "assistant"]
+    assistant_records = [r for r in records if r["type"] == "message" and r["message"]["role"] == "assistant"
+                         and not (r.get("metadata") or {}).get("restored")]
     # _console.print(assistant_records)
     if not any(assistant_records):
         return None
@@ -498,7 +499,7 @@ def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
     #   TODO and then have the legacy trace format map to the record style instead of right now where jsonl records are mapped to legacy format-ish
     # raw_message["metadata"] = record.get("metadata", {}) # append metadata to all records now
 
-    if raw_message["role"] != "assistant":
+    if raw_message["role"] != "assistant" or (record.get("metadata") or {}).get("restored"):
         # no warnings, cuz no timing :)
         return raw_message
 
@@ -1528,8 +1529,12 @@ def render_messages_to_console(console, messages, *, start_index=1, context_mess
             for _ in range(start_index - 1):
                 next(nested, False)
         for index, message in enumerate(messages, start=start_index):
+            if label := message.raw.get("_restore_start"):
+                console.print(Text(f"↳ {label}", style="bold cyan"))
             print_message(message, index, requests_by_id, full_width=full_width,
-                          investigating=next(nested, False))
+                          investigating=next(nested, False) or message.raw.get("_restored", False))
+            if message.raw.get("_restore_end"):
+                console.print(Text("↳ End restored context", style="cyan"))
     finally:
         _console = previous_console
 

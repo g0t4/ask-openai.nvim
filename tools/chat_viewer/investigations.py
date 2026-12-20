@@ -10,11 +10,15 @@ def mark_work(records):
         if r.get("type") == "context_investigation"
         and r.get("projection") == "automatic"
     }
+    boundaries = {
+        r["sequence"]: r for r in records
+        if r.get("type") in ("context_restore", "context_fork") and r.get("message_count")
+    }
     automatic = active = False
     end = None
     reset = False
     for record in records:
-        if record.get("type") in ("turn_start", "turn_end", "context_reset"):
+        if record.get("type") in ("turn_start", "turn_end", "context_reset", "context_restore", "context_fork"):
             reset = True
             automatic = active = False
             end = None
@@ -23,6 +27,20 @@ def mark_work(records):
         msg = record["message"]
         seq = record.get("sequence")
         meta = record.get("metadata") or {}
+        if meta.get("restored"):
+            boundary = boundaries.get(meta.get("context_sequence"))
+            msg = {**msg, "_restored": True}
+            if boundary:
+                offset = seq - boundary["sequence"]
+                if offset == 1:
+                    msg["_restore_start"] = (
+                        f"Restored conversation · {boundary.get('title', '')}"
+                        if boundary["type"] == "context_restore"
+                        else f"Retry context · {boundary.get('source_trace', '')}"
+                    )
+                if offset == boundary["message_count"]:
+                    msg["_restore_end"] = True
+            record = {**record, "message": msg}
         if meta.get("automatic") or meta.get("investigating"):
             automatic = True
         if seq in ranges:

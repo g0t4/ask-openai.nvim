@@ -60,7 +60,7 @@
     onclick={() => goToHash(msgId)}
   >
     <span class="flex items-baseline gap-2">
-      <span class="text-{colorClass}">{index}: {headerLabel}</span>
+      <span class="text-{colorClass}">{index}: {#if message.restored}Restored · {/if}{headerLabel}</span>
       {#if message.backend}
         <span class="text-xs font-normal text-gray-500">{message.backend}</span>
       {/if}

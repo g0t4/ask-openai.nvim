@@ -154,3 +154,10 @@ test('review notes stay in order outside the conversation', () => {
   assert.deepEqual(traceReviews(parsed.records), reviews)
   assert.deepEqual(parsed.messages, parseTraceText(jsonlTrace).messages)
 })
+
+test('restored messages are labeled without rewriting the trace', () => {
+  const message = { role: 'user', content: 'earlier' }
+  const row = { type: 'message', message, metadata: { restored: true } }
+  assert.deepEqual(recordToMessage(row), { ...message, restored: true })
+  assert.equal('restored' in row.message, false)
+})
