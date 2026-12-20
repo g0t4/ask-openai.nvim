@@ -159,7 +159,7 @@ class TraceBrowser:
         table.add_row("C", f"blind critique, including strengths ({self.profile or 'original model if available'})")
         table.add_row("s / S", f"summarize / recap for resumption ({model})")
         table.add_row("m", f"ask {model} about this trace in $EDITOR")
-        table.add_row("d", "delete current trace (trash)")
+        table.add_row("D", "move current trace to Trash (Shift+D)")
         table.add_row("Enter", "open current trace in chat_viewer")
         table.add_row("a", "open current trace in chat_viewer with --all flag")
         table.add_row("j", "dump current trace JSON pretty-printed via jq")
@@ -384,6 +384,8 @@ class TraceBrowser:
         elif char in (b's', b'S', b'm', b'C'):
             self.annotate_current_trace(char)
         elif char == b'd':
+            return  # Ignore home-row key repeat without flooding the terminal.
+        elif char == b'D':
             self.delete_current_trace()
         elif char == b'j':
             self.dump_trace_pretty()

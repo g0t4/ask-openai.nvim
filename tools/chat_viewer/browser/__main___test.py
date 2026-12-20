@@ -21,7 +21,11 @@ def test_delete_trace_preserves_put_back_and_literal_paths(monkeypatch, tmp_path
     run = Mock(return_value=SimpleNamespace(returncode=0))
     monkeypatch.setattr(browser_module.sys, 'platform', platform)
     monkeypatch.setattr(browser_module.subprocess, 'run', run)
-    browser.delete_current_trace()
+    for _ in range(20):
+        browser.on_char(b'd')
+    run.assert_not_called()
+    assert browser.traces == [trace]
+    browser.on_char(b'D')
     run.assert_called_once_with([*command, str(trace.resolve())], capture_output=True, text=True, check=False)
     assert browser.traces == []
     browser.older.assert_called_once()
