@@ -125,7 +125,7 @@ requires-dist = [
     { name = "humanize", specifier = ">=4.15.0" },
     { name = "ipykernel", specifier = ">=6.29.5" },
     { name = "langchain", specifier = ">=1.2.18" },
-    { name = "langchain-llama-server", directory = "../langchain-llama-server" },
+    { name = "langchain-llama-server", editable = "../langchain-llama-server" },
     { name = "langchain-mcp-adapters", directory = "../../langchain-ai/langchain-mcp-adapters" },
     { name = "langgraph", specifier = ">=1.2.14" },
     { name = "langgraph-checkpoint-sqlite", specifier = ">=3.1.2" },
@@ -1108,7 +1108,7 @@ wheels = [
 [[package]]
 name = "langchain-llama-server"
 version = "0.2.0"
-source = { directory = "../langchain-llama-server" }
+source = { editable = "../langchain-llama-server" }
 dependencies = [
     { name = "langchain" },
     { name = "langchain-openai" },

@@ -48,7 +48,7 @@ dependencies = [
 
 [tool.uv.sources]
 wes_package = { path = "../dotfiles/tools/wes_package", editable = true }
-langchain-llama-server = { path = "../langchain-llama-server" }
+langchain-llama-server = { path = "../langchain-llama-server", editable = true }
 langchain-mcp-adapters = { path = "../../langchain-ai/langchain-mcp-adapters" }
 
 # [tool.pyright]
