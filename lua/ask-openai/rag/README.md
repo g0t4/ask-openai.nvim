@@ -52,3 +52,8 @@ Only leading whitespace-separated directives are consumed. The last model
 directive wins. Traces store the clean query, reranker and excludeTests flag.
 The test filter uses directory and filename conventions, so it cannot separate
 inline tests from other code in the same file. No reindex is necessary.
+
+Use `<leader>agq` or `<leader>agj` to pin Qwen or Jina for the current
+filetype. The model stays in the prompt prefix even when you clear the
+query. The pin takes precedence over model directives. `/test` still works.
+Use `<leader>ag` for an editable model choice.

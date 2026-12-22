@@ -16,7 +16,11 @@ local client = require('ask-openai.rag.client.client')
 
 local parse_directives = require('telescope._extensions.ask_semantic_grep.directives')
 local latest_query_num = 0
-local picker
+local model_ns = vim.api.nvim_create_namespace("ask_semantic_grep_model")
+local models = {
+    qwen = { label = "Qwen", hl = "AskGrepQwen", color = "#c4a7ff" },
+    jina = { label = "Jina", hl = "AskGrepJina", color = "#60e5cb" },
+}
 
 local last_rag_request_id, last_rag_cancel_request
 
@@ -395,10 +399,25 @@ function semantic_grep_current_filetype_picker(opts)
         vim.api.nvim_set_hl(0, "TelescopePromptPrefix", { fg = prefix, bg = bg })
     end
 
+    local pinned = opts.reranker
+    -- Overlay the fixed-width prompt gutter so changing models never edits
+    -- query text, moves the cursor, or starts a second search.
+    local function show_model(buf, name)
+        local model = models[name]
+        vim.api.nvim_buf_set_extmark(buf, model_ns, 0, 0, {
+            id = 1, virt_text = { { '󰕡 ' .. model.label, model.hl } },
+            virt_text_pos = 'overlay', priority = 200, right_gravity = false,
+        })
+    end
+    for _, model in pairs(models) do
+        vim.api.nvim_set_hl(0, model.hl, { default = true, fg = model.color, bold = true })
+    end
+    local hint = pinned and "  /test includes tests" or "  /jina  /qwen  /test includes tests"
     set_prompt_highlights()
+    local picker
     picker = pickers:new({
-        prompt_title = prompt_title .. "  /jina  /qwen  /test includes tests",
-        prompt_prefix = '󰕡 ',
+        prompt_title = prompt_title .. hint,
+        prompt_prefix = '󰕡      ',
         sorting_strategy = 'ascending', -- default descending doesn't work right now due to bug with setting cursor position in results window
         -- Use a vertical layout to split results and preview top/bottom instead of left/right.
         layout_strategy = "vertical",
@@ -414,6 +433,8 @@ function semantic_grep_current_filetype_picker(opts)
             ---@param entry_maker fun(match: LSPRankedMatch): SemanticGrepTelescopeEntryMatch
             fn = function(prompt, process_result, process_complete, entry_maker)
                 local query, reranker, exclude_tests = parse_directives(prompt)
+                reranker = pinned or reranker
+                show_model(picker.prompt_bufnr, reranker)
                 if not query:find("%S") then
                     if last_rag_cancel_request then
                         last_rag_cancel_request()
@@ -508,6 +529,7 @@ function semantic_grep_current_filetype_picker(opts)
         end,
     })
     picker:find()
+    show_model(picker.prompt_bufnr, pinned or "qwen")
 end
 
 return require('telescope').register_extension {

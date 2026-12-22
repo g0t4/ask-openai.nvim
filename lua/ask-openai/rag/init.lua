@@ -235,6 +235,11 @@ function M.setup_telescope_picker()
     vim.keymap.set('n', '<leader>ag', on_ag,
         { noremap = true, silent = true, desc = 'Semantic grep Telescope picker, current filetype only' }
     )
+    for key, model in pairs({ agq = "qwen", agj = "jina" }) do
+        vim.keymap.set('n', '<leader>' .. key, function()
+            open_semantic_grep_picker("Telescope ask_semantic_grep reranker=" .. model)
+        end, { silent = true, desc = "Semantic grep, current filetype, pinned to " .. model })
+    end
     vim.keymap.set('n', '<leader>agg', on_agg,
         { noremap = true, silent = true, desc = 'Semantic grep, Telescope picker, global domains (subject to rag.yaml -> global_domains)' }
     )
