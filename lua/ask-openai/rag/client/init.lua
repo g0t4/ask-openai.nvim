@@ -172,6 +172,8 @@ local ChunkType = {
 ---@field skipSameFile? boolean
 ---@field topK? integer
 ---@field embedTopK? integer
+---@field excludeTests? boolean
+---@field reranker? "qwen"|"jina"
 _G.LSPSemanticGrepRequest = {}
 
 

@@ -37,3 +37,18 @@ PYTHONPATH=lua/ask-openai/rag .venv/bin/python -m pytest \
   lua/ask-openai/rag/inference/client/trace_test.py \
   lua/ask-openai/rag/inference/client/retrieval_test.py -q
 ```
+
+## Telescope Semantic Grep prefixes
+
+Telescope defaults to Qwen reranking and filters conventional test paths
+before FAISS selects candidates. Other callers still include tests by default.
+
+- `/test cat override` includes tests alongside implementation files.
+- `/jina cat override` sends the complete candidate list to the standalone
+  Jina reranker on port 18015. Embeddings still use the existing server.
+- `/test /jina cat override` combines both. Use `/qwen` to select Qwen explicitly.
+
+Only leading whitespace-separated directives are consumed. The last model
+directive wins. Traces store the clean query, reranker and excludeTests flag.
+The test filter uses directory and filename conventions, so it cannot separate
+inline tests from other code in the same file. No reindex is necessary.

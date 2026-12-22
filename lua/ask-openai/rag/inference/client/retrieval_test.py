@@ -46,7 +46,8 @@ async def test_semantic_grep_does_not_trace_failures(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_capture_precedes_top_k_truncation(monkeypatch):
+@pytest.mark.parametrize("engine", ["qwen", "jina"])
+async def test_capture_precedes_top_k_truncation(monkeypatch, engine):
     from types import SimpleNamespace
     from index.storage import ChunkType
 
@@ -65,7 +66,15 @@ async def test_capture_precedes_top_k_truncation(monkeypatch):
     async def encode(*_):
         return 'query vector'
 
+    batches = []
+
     class Reranker:
+        def __init__(self, port=8015):
+            assert port == (18015 if engine == "jina" else 8015)
+
+        async def signal_hotpath_done(self):
+            assert engine == "jina"
+
         async def __aenter__(self):
             return self
 
@@ -73,6 +82,7 @@ async def test_capture_precedes_top_k_truncation(monkeypatch):
             pass
 
         async def rerank(self, request):
+            batches.append(len(request.docs))
             return [1 - int(doc.rsplit(' ', 1)[1]) / 20 for doc in request.docs]
 
     async def done():
@@ -84,8 +94,31 @@ async def test_capture_precedes_top_k_truncation(monkeypatch):
     monkeypatch.setattr(retrieval, 'signal_hotpath_done_in_background', done)
     recorded = []
     monkeypatch.setattr(retrieval, 'save_retrieval_trace', lambda *a, **kw: recorded.append(kw['candidates']))
-    matches = await retrieval.semantic_grep(retrieval.LSPSemanticGrepRequest(query='q', instruct='i', topK=5, embedTopK=20), datasets)
+    matches = await retrieval.semantic_grep(retrieval.LSPSemanticGrepRequest(query='q', instruct='i', topK=5, embedTopK=20, reranker=engine), datasets)
+    assert batches == ([20] if engine == 'jina' else [8, 8, 4])
     assert [m.id for m in matches] == [f'chunk-{i}' for i in range(5)]
     assert [m.id for m in recorded[0]] == [f'chunk-{i}' for i in range(20)]
     assert [m.rerank_rank for m in recorded[0]] == list(range(20))
     assert recorded[0][-1].text == 'candidate 19'
+
+
+def test_faiss_filters_test_ids_before_top_k(monkeypatch):
+    import faiss
+    import numpy as np
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(retrieval.workspace, "get_relative_path_to", lambda path: path)
+    index = faiss.IndexIDMap(faiss.IndexFlatIP(2))
+    files = ["tests/example.py", "test_util.py", "foo_test.lua", "app.spec.ts",
+             "lib/__tests__/main.js", "src/latest.py"]
+    vectors = np.asarray([[1, 0]] * 5 + [[0, 1]], dtype="float32")
+    ids = np.arange(101, 107, dtype="int64")
+    index.add_with_ids(vectors, ids)
+    dataset = SimpleNamespace(index=index, chunks_by_file={
+        path: [SimpleNamespace(faiss_id=i)] for path, i in zip(files, ids)
+    })
+    assert retrieval.search_candidates(dataset, vectors[:1], 1, True)[1].tolist() == [[106]]
+    assert retrieval.search_candidates(dataset, vectors[:1], 6, False)[1].shape == (1, 6)
+    assert retrieval.search_candidates(dataset, vectors[:1], 1, False)[1][0, 0] != 106
+    request = retrieval.LSPSemanticGrepRequest(query='q', instruct='i')
+    assert not request.excludeTests and request.reranker == "qwen"

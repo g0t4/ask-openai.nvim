@@ -3,6 +3,8 @@ import time
 from pathlib import Path
 
 import attrs
+import faiss
+import numpy as np
 from inference.client.embedder import encode_query, signal_hotpath_done_in_background
 from language_server.stoppers import Stopper
 from index.storage import ChunkType, Datasets
@@ -51,7 +53,32 @@ class LSPSemanticGrepRequest:
     topK: int = 50
     embedTopK: int | None = None
     trace_source: str = "unknown"
+    excludeTests: bool = False
+    reranker: str = "qwen"
     # MAKE SURE TO GIVE DEFAULT VALUES IF NOT REQUIRED
+
+
+def is_test_file(path: Path) -> bool:
+    name = path.stem.lower()
+    return (any(part.lower() in {"test", "tests", "__tests__"} for part in path.parts[:-1])
+            or name in {"test", "tests", "conftest"}
+            or name.startswith("test_")
+            or name.endswith(("_test", "_tests", "_spec", ".test", ".spec", "_testcase"))
+            or path.name.endswith("Test.java"))
+
+
+def search_candidates(dataset, vector, count, exclude_tests):
+    if exclude_tests:
+        excluded = [chunk.faiss_id for path, chunks in dataset.chunks_by_file.items()
+                    if is_test_file(Path(workspace.get_relative_path_to(path)))
+                    for chunk in chunks]
+        if excluded:
+            # Filter external chunk IDs inside IndexIDMap, before the top-k cutoff.
+            blocked = faiss.IDSelectorBatch(np.asarray(excluded, dtype=np.int64))
+            allowed = faiss.IDSelectorNot(blocked)
+            params = faiss.SearchParameters(sel=allowed)
+            return dataset.index.search(vector, count, params=params)
+    return dataset.index.search(vector, count)
 
 
 async def semantic_grep(
@@ -123,7 +150,7 @@ async def _semantic_grep(
                 continue
 
             logger.info(f"searching dataset for {domain=}")
-            _scores, _ids = ds.index.search(query_vector, top_k_per_domain)
+            _scores, _ids = search_candidates(ds, query_vector, top_k_per_domain, args.excludeTests)
             scores.extend(_scores[0])
             ids.extend(_ids[0])
     else:
@@ -137,7 +164,7 @@ async def _semantic_grep(
             # TODO! show warning in client so I don't have to see logs for this! => window/showMessage IIRC?
             #  to test this, just delete the .rag/xyz domain dir and try to edit an xyz file
 
-        scores, ids = dataset.index.search(query_vector, query_embed_top_k)
+        scores, ids = search_candidates(dataset, query_vector, query_embed_top_k, args.excludeTests)
         ids = ids[0]
         scores = scores[0]
 
@@ -154,6 +181,8 @@ async def _semantic_grep(
     num_embeds = 0
     for idx, (id, embed_score) in enumerate(id_score_pairs):
 
+        if id == -1:  # FAISS padding when fewer eligible chunks remain
+            continue
         chunk = datasets.get_chunk_by_faiss_id(id)
         if chunk is None:
             logger.warning("skipping missing chunk for id: %s", id)
@@ -198,7 +227,11 @@ async def _semantic_grep(
 
     # * sort len(chunk.text)
     # so similar lengths are batched together given longest text (in tokens) dictates sequence length
-    matches.sort(key=lambda c: len(c.text))
+    if args.reranker not in ("qwen", "jina"):
+        raise ValueError("Unknown reranker")
+    listwise = args.reranker == "jina"
+    if not listwise:
+        matches.sort(key=lambda c: len(c.text))
 
     def rerank_document(chunk: LSPRankedMatch):
         file = workspace.get_relative_path_to(chunk.file)
@@ -208,9 +241,13 @@ async def _semantic_grep(
         return f"[ file: {file} | lines {start_line_base1}-{end_line_base1} ]\n" + chunk.text
 
     # * rerank batches
-    BATCH_SIZE = 8
+    # Jina compares the entire list in embedding order. Never combine independent lists.
+    BATCH_SIZE = len(matches) if listwise else 8
+    if listwise and len(matches) > 125:
+        raise ValueError("Jina supports at most 125 candidates per request")
     # FYI one connection reused across all rerank batches (server loops on requests until EOF)
-    async with AsyncInferenceClient() as client:
+    backend = AsyncInferenceClient(port=18015) if listwise else AsyncInferenceClient()
+    async with backend as client:
         for batch_num in range(0, len(matches), BATCH_SIZE):
             stopper.throw_if_stopped()
             batch = matches[batch_num:batch_num + BATCH_SIZE]
@@ -219,11 +256,14 @@ async def _semantic_grep(
 
             request = RerankRequest(instruct=instruct, query=args.query, docs=docs)
             scores = await client.rerank(request)
-            if not scores:
-                raise Exception("rerank returned no scores")
+            if not scores or len(scores) != len(batch):
+                raise ValueError(f"{args.reranker} returned an invalid score count")
             # assign new scores back to objects
             for c, rerank_score in zip(batch, scores):
                 c.rerank_score = rerank_score
+
+        if listwise:
+            await client.signal_hotpath_done()
 
     stopper.throw_if_stopped()
 

@@ -14,6 +14,7 @@ local AsyncDynamicFinder = require('telescope._extensions.ask_semantic_grep.asyn
 local HLGroups = require('ask-openai.hlgroups')
 local client = require('ask-openai.rag.client.client')
 
+local parse_directives = require('telescope._extensions.ask_semantic_grep.directives')
 local latest_query_num = 0
 local picker
 
@@ -396,7 +397,7 @@ function semantic_grep_current_filetype_picker(opts)
 
     set_prompt_highlights()
     picker = pickers:new({
-        prompt_title = prompt_title,
+        prompt_title = prompt_title .. "  /jina  /qwen  /test includes tests",
         prompt_prefix = '󰕡 ',
         sorting_strategy = 'ascending', -- default descending doesn't work right now due to bug with setting cursor position in results window
         -- Use a vertical layout to split results and preview top/bottom instead of left/right.
@@ -412,7 +413,13 @@ function semantic_grep_current_filetype_picker(opts)
             ---@param process_complete fun()
             ---@param entry_maker fun(match: LSPRankedMatch): SemanticGrepTelescopeEntryMatch
             fn = function(prompt, process_result, process_complete, entry_maker)
-                if not prompt or prompt == '' then
+                local query, reranker, exclude_tests = parse_directives(prompt)
+                if not query:find("%S") then
+                    if last_rag_cancel_request then
+                        last_rag_cancel_request()
+                        last_rag_cancel_request = nil
+                        last_rag_request_id = nil
+                    end
                     -- this is necessary to clear the list, i.e. when you clear the prompt
                     process_complete()
                     return
@@ -433,8 +440,10 @@ function semantic_grep_current_filetype_picker(opts)
                 --   ~/repos/github/g0t4/auto-edit-suggests/auto_edit/fcpxml/builder.py:165-178
                 --   perhaps copy branches into an evals repo OR just freeze a branch
                 --
-                semantic_grep_request.query = prompt
-                return _semantic_grep(semantic_grep_request, lsp_buffer_number, process_result, process_complete, entry_maker)
+                local request = vim.tbl_extend("force", semantic_grep_request, {
+                    query = query, reranker = reranker, excludeTests = exclude_tests,
+                })
+                return _semantic_grep(request, lsp_buffer_number, process_result, process_complete, entry_maker)
             end,
 
             ---@param match LSPRankedMatch
