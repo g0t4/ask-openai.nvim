@@ -611,3 +611,29 @@ def test_muse_flat_timings_keep_backend_and_count_cached_tokens_once():
     assert stats.uncached_prompt_tokens == 1
     assert stats.input_tokens == 249
     assert stats.reasoning_tokens == 5
+
+
+def test_basalt_flat_timings_with_usage_show_stats():
+    # Regression: basalt reports both flat timings and OpenAI-style usage;
+    # the viewer used to drop its stats because the backend was unknown.
+    stats = parse_timings_from_message({
+        "role": "assistant",
+        "backend": "basalt",
+        "timings": {"cache_n": 154279, "prompt_n": 75, "prompt_ms": 0.5,
+                    "predicted_n": 366, "predicted_ms": 1370.6,
+                    "draft_n": 510, "draft_n_accepted": 244},
+        "usage": {"completion_tokens": 366, "prompt_tokens": 154354,
+                  "prompt_tokens_details": {"cached_tokens": 154279}},
+    })
+    assert stats is not None
+    assert stats.backend == "basalt"
+    assert stats.cached_tokens == 154279
+    assert stats.uncached_prompt_tokens == 75
+    assert stats.input_tokens == 154354
+    assert stats.predicted_tokens == 366
+    assert stats.predicted_ms == 1370.6
+    assert stats.draft_tokens == 510
+    assert stats.draft_tokens_accepted == 244
+    line = format_stats_line(stats)
+    assert "cached: 154,279 tokens" in line
+    assert "draft: 48%" in line

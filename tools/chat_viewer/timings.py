@@ -7,7 +7,7 @@ from langchain_openai_compatible.stats import acceptance_rate, calculate_report_
 
 
 USAGE_BACKENDS = ("sglang", "vllm", "openai")
-FLAT_TIMING_BACKENDS = ("llama-server", "muse-inference")
+FLAT_TIMING_BACKENDS = ("llama-server", "muse-inference", "basalt")
 
 
 @dataclass
@@ -23,7 +23,7 @@ class AssistantMessageTimingsDTO:
     predicted_ms: float = 0.0
     prompt_tokens_per_second: float = 0.0
     predicted_tokens_per_second: float = 0.0
-    backend: Literal["llama-server", "muse-inference", "vllm", "sglang", "openai"] = "llama-server"
+    backend: Literal["llama-server", "muse-inference", "basalt", "vllm", "sglang", "openai"] = "llama-server"
     time_to_first_token_ms: float | None = None
     queue_time_ms: float | None = None
     generation_time_ms: float | None = None
