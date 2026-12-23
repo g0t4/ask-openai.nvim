@@ -78,7 +78,7 @@ EXTENSION_TO_SEMANTIC_DOMAIN: dict[str, str] = {
     "pyi": "py",
 
     # --- xonsh ---
-    "xsh": "xonsh", # do I want xsh in with "py" ?
+    "xsh": "xonsh", # do I want xsh in with "py" ? only issue is chunking won't work well given it's not python but that's not the end of the world (just use line range chunking only?)do I want xsh in with "py" ?
 
     # --- Lua ---
     "lua": "lua",
