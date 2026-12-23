@@ -1,4 +1,5 @@
 """Parse and format model inference timings from trace data."""
+import rich
 
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -178,6 +179,7 @@ def parse_timings_from_message(message: dict[str, Any] | None) -> AssistantMessa
     inp, out = stats.input, stats.output
     flat = backend in FLAT_TIMING_BACKENDS
     if not flat and backend not in USAGE_BACKENDS:
+        rich.print("[red]MISSING STATS BACKEND CONFIG as FLAT_TIMING_BACKENDS or USAGE_BACKENDS[/]")
         return None
     if flat and not report.get("timings"):
         return None
