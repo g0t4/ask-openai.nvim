@@ -17,7 +17,7 @@ import numpy as np
 
 from tools.voiced.transcriber import Transcriber
 
-DEFAULT_BASE_URL = "http://build21.lan:8016"
+DEFAULT_BASE_URL = "http://build21.lan:18016"
 DEFAULT_MODEL = None  # auto-detect from /v1/models
 DEFAULT_PROMPT = (
     "You are a video summarizer. Watch the attached video and provide a concise "
