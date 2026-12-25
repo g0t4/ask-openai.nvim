@@ -6,9 +6,12 @@ Use pytest's normal discovery for the default suite.
 
 `experiments/` contains archived manual experiments. Skip this directory when discovering or running the full Python or Lua test suite. Run an experiment only when explicitly requested.
 
-Put Lua tests next to their modules as `<module>_test.lua`. Run them with `make tests`.
-Run live integration cases explicitly with `pytest -m integration`.
-Use `<module>_test.ts` for TypeScript tests. Run web viewer tests with `npm test` from `tools/chat_viewer_web`.
+Put Lua tests next to their modules as `<module>_test.lua`. Run them with `just test-lua` (wraps `make tests`).
+Run live integration cases explicitly with `just test-live`.
+Use `<module>_test.ts` for TypeScript tests. Run web viewer tests with `just test-web` or `npm test` from `tools/chat_viewer_web`.
+Use `just test-python` for the default Python suite and `just test-rag` for
+local RAG checks. The justfile in `lua/ask-openai/rag` uses the plugin
+environment for client tests and the Linux GPU environment for serving.
 
 # Model output whitespace is syntax
 
@@ -24,3 +27,10 @@ reported a real edit as "identical to the code shown" after `.trim()` broke the 
 Never run `git push` (or any command that publishes commits). Pushing is the user's own
 checklist gate — they review first, then push. Committing locally is fine; pushing is not.
 See `sensitive_review.md` for the public-repo review policy.
+
+# Project commands
+
+Run `just --list` in the project you're working on. Prefer an existing recipe
+when it fits and inspect it with `just --show NAME`. When you find a useful
+repeatable workflow, consider adding a short documented recipe to the nearest
+justfile. Keep live or state-changing work explicit.

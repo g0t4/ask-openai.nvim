@@ -1,0 +1,6 @@
+set default-list
+set fallback
+
+# Compare sample embeddings with Qwen3-VL (requires model weights)
+run:
+    uv run --locked python sample_embed.py

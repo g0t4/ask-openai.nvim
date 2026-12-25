@@ -1,0 +1,23 @@
+set default-list
+set fallback
+set positional-arguments
+
+# Run local RAG tests using the plugin environment
+test *args:
+    ../../../.venv/bin/python -m pytest --ignore=indexer_test.py "$@"
+
+# Check retrieval ranking and trace compatibility
+test-retrieval:
+    ../../../.venv/bin/python -m pytest -q inference/client/retrieval_test.py inference/client/trace_test.py
+
+# Test indexing against the configured embedding service
+test-index:
+    ../../../.venv/bin/python -m pytest indexer_test.py
+
+# Preview index changes for the plugin checkout
+index-preview:
+    cd ../../.. && .venv/bin/python lua/ask-openai/rag/indexer.py --dry-run
+
+# Start the inference server on the Linux GPU host
+serve:
+    uv run --locked python -m inference.server

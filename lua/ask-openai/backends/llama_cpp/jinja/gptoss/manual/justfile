@@ -1,0 +1,6 @@
+set default-list
+set fallback
+
+# Inspect how the Harmony library encodes the sample conversation
+run:
+    uv run --locked python harmony_library.py
