@@ -966,8 +966,7 @@ def build_tool_result_message(
     if args.show_all and timings:
         root.add(Align.right((f"[dim {color}]⏱️  {timings.formatted_duration}[/]")))
 
-    # * always resolve the tool call request so formatting is driven by the
-    #   request (function.name), never reverse-engineered from the result content
+    # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
     if request is None:
         root.add(
