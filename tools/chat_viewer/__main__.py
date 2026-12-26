@@ -976,12 +976,6 @@ def build_tool_result_message(
         )
 
     func_name = get_tool_call_name(request)
-    # if a given tool should not use JSON decode then register it here:
-    # PRN add more explicit registrations (i.e. run_xonsh? run_bash?)
-    if func_name == "execute_in_current_xonsh":
-        content = msg.content
-    else:
-        content = decode_if_json(msg.content or "")
 
     # Merge the originating tool call into this result box (post-fact review):
     # render the request name + arguments above the result so each result is
@@ -1002,6 +996,13 @@ def build_tool_result_message(
     # result output, regardless of which formatter rendered the call.
     add_tool_result_gap(content_root)
     output = TreeWrapper.hidden_root() if content_root is not root else root
+
+    # if a given tool should not use JSON decode then register it here:
+    # PRN add more explicit registrations (i.e. run_xonsh? run_bash?)
+    if func_name == "execute_in_current_xonsh":
+        content = msg.content
+    else:
+        content = decode_if_json(msg.content or "")
 
     rendered = func_name == "semantic_grep" and build_semantic_grep_result(output, content, request)
     if not rendered and not build_mcp_tool_result(output, content):
