@@ -1381,7 +1381,7 @@ def _reasoning_row(text: Text) -> Table:
     return row
 
 
-def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
+def build_assistant_message(msg: TraceMessageDTO) -> TreeWrapper:
     root = TreeWrapper.hidden_root()
 
     parts = [part for part in _assistant_parts(msg.content) if part]
@@ -1415,7 +1415,7 @@ def build_assistant_message(msg: TraceMessageDTO, color: str) -> TreeWrapper:
         if msg_timings:
             # Skip the compact one-liner (format_timings_display); the verbose
             # per-second stats + draft acceptance lines below are more useful.
-            stats = format_stats_line(msg_timings, f"dim {color}")
+            stats = format_stats_line(msg_timings, f"dim")
             if stats:
                 # stats already contains markup, add as is
                 root.add(stats)
@@ -1499,7 +1499,7 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
         case "assistant_raw" | "user_raw":
             root = build_raw_completion_message(msg)
         case "assistant":
-            root = build_assistant_message(msg, color)
+            root = build_assistant_message(msg)
         case "system" | "developer" | "user" | _:
             root = build_user_message(msg)
 
