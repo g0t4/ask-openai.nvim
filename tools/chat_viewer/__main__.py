@@ -956,6 +956,21 @@ class ToolResultOutput(Padding):
 
 
 @dataclass
+class ErrorOnlyPanel:
+    errors: list[str] = field(default_factory=list)
+
+    # TODO builder for this that is like below ToolResultOutput?
+
+    @staticmethod
+    def create(message: str):
+        return ErrorOnlyPanel(errors=[message])
+
+    def append_to(self, root: TreeWrapper):
+        for e in self.errors:
+            root.add("[red]" + e + "[/]")
+
+
+@dataclass
 class ToolPanel:
     errors: list[str] = field(default_factory=list)
     timing: ToolCallTimings | None = None
@@ -969,27 +984,25 @@ class ToolPanel:
 def build_tool_panel(
     msg: TraceMessageDTO,
     requests_by_id: dict[str, dict[str, Any]],
-) -> TreeWrapper | None:
+) -> TreeWrapper | ErrorOnlyPanel | None:
     root = TreeWrapper.hidden_root()
 
     # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
     if request is None:
-        # PRN how about return a new ErrorPanel instead of shoehorning into a ToolPanel? both can have append_to()! and the caller doesn't have to know unless it changes the result
-        root.add(
-            f"[red]WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
-        )
         # always should have the request, so abort if not so I can fix that
         # you could dump results to aid troubleshooting but don't b/c then its tempting to format it special
-        return root
+        # PRN pass back panel object and let caller handle append_to
+        return ErrorOnlyPanel.create(
+            f"WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
+        )
 
     func_name = get_tool_call_name(request)
     if func_name is None:
-        root.add(
+        # again, just stop if this is missing
+        return ErrorOnlyPanel.create(
             f"[red]WARNING: missing function name for request={request}",
         )
-        # again, just stop if this is missing
-        return root
 
     panel = ToolPanel()
     if args.show_all:
@@ -1500,6 +1513,10 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
     match msg.role:
         case "tool":
             root = build_tool_panel(msg, requests_by_id)
+            if isinstance(root, ErrorOnlyPanel):
+                error_tree = TreeWrapper.hidden_root()
+                root.append_to(error_tree)
+                root = error_tree
         case "assistant_raw" | "user_raw":
             root = build_raw_completion_message(msg)
         case "assistant":
