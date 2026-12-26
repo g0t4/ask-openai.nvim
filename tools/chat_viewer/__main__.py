@@ -1010,34 +1010,28 @@ def build_tool_panel(
         if panel.timing:
             panel.append_to(root) # TODO this does not belong here long term
 
-    # Merge the originating tool call into this result box (post-fact review):
-    # render the request name + arguments above the result so each result is
-    # self-contained (matches the Clanker live display).
-    content_root = root
+    # * tool call _REQUEST_
     function = request.get("function") or {}
     arguments = function.get("arguments") # FYI if you need default arguments for None case then add that when building each tool's request display
     add_tool_call_request(func_name, arguments, root)
-    # The formatter appends the call node (title + args) to root.
-    if root.children:
-        content_root = root.children[-1]
 
-    # Consistent single-blank-line gap between the tool call (args) and the
-    # result output, regardless of which formatter rendered the call.
-    add_tool_result_gap(content_root)
-    output = TreeWrapper.hidden_root() if content_root is not root else root
+    add_tool_result_gap(root)
+
+    # * tool call _RESULT_
+    output = TreeWrapper.hidden_root() # TODO push all this into a result builder that sits next to request builder
 
     # if a given tool should not use JSON decode then register it here:
     # PRN add more explicit registrations (i.e. run_xonsh? run_bash?)
     if func_name == "execute_in_current_xonsh":
-        content = msg.content
+        result_content = msg.content
     else:
-        content = decode_if_json(msg.content or "")
+        result_content = decode_if_json(msg.content or "")
 
-    rendered = func_name == "semantic_grep" and build_semantic_grep_result(output, content, request)
-    if not rendered and not build_mcp_tool_result(output, content):
-        output.list_key_value_pairs(content)
+    rendered = func_name == "semantic_grep" and build_semantic_grep_result(output, result_content, request)
+    if not rendered and not build_mcp_tool_result(output, result_content):
+        output.list_key_value_pairs(result_content)
 
-    if output is not root and output.children:
+    if output.children:
         root.add(ToolResultOutput(output))
 
     return root
