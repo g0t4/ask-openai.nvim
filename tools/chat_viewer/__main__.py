@@ -965,7 +965,6 @@ class ToolPanel:
 
 def build_tool_result_message(
     msg: TraceMessageDTO,
-    color: str,
     requests_by_id: dict[str, dict[str, Any]],
 ) -> TreeWrapper | None:
     root = TreeWrapper.hidden_root()
@@ -974,7 +973,7 @@ def build_tool_result_message(
         panel = ToolPanel()
         panel.timing = parse_tool_call_timings(msg.raw)
         if panel.timing:
-            root.add(Align.right((f"[dim {color}]⏱️  {panel.timing.formatted_duration}[/]")))
+            root.add(Align.right((f"[dim]⏱️  {panel.timing.formatted_duration}[/]")))
 
     # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
@@ -1496,7 +1495,7 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
 
     match msg.role:
         case "tool":
-            root = build_tool_result_message(msg, color, requests_by_id)
+            root = build_tool_result_message(msg, requests_by_id)
         case "assistant_raw" | "user_raw":
             root = build_raw_completion_message(msg)
         case "assistant":
