@@ -963,7 +963,7 @@ class ToolPanel:
 
     # todo builder for this that is like below ToolResultOutput?
 
-def build_tool_result_message(
+def build_tool_panel(
     msg: TraceMessageDTO,
     requests_by_id: dict[str, dict[str, Any]],
 ) -> TreeWrapper | None:
@@ -1495,7 +1495,7 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
 
     match msg.role:
         case "tool":
-            root = build_tool_result_message(msg, requests_by_id)
+            root = build_tool_panel(msg, requests_by_id)
         case "assistant_raw" | "user_raw":
             root = build_raw_completion_message(msg)
         case "assistant":
