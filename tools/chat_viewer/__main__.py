@@ -1181,57 +1181,57 @@ def _json(data: dict) -> Text | Syntax:
     return _syntax(pretty, "json")
 
 
-def add_run_bash__and_legacy_shell_tools(arguments: str, call_tree: TreeWrapper):
-    try:
-        obj = json.loads(arguments)
-        # child.add(_json(loaded)) # debugging
-        mode = yank(obj, "mode")
-        if mode:
-            call_tree.add(Text.from_markup(f"[bold]legacy {mode=}[/]"))  # Ok to drop this too
+def add_run_bash__and_legacy_shell_tools(obj: dict|None, call_tree: TreeWrapper):
+    if obj is None:
+        call_tree.add("[red]arguments did not parse from json[/]")
+        # TODO pass object with both string args and dict args
+        return call_tree.add_error("Failed parsing arguments", arguments)
 
-        def get_display_command():
-            # load all available values so I can look for invalid combinations
-            command_line = yank(obj, "command_line", None)
-            argv = yank(obj, "argv", [])
-            command = yank(obj, "command", None)
+    mode = yank(obj, "mode")
+    if mode:
+        call_tree.add(Text.from_markup(f"[bold]legacy {mode=}[/]"))  # Ok to drop this too
 
-            if command_line and argv:
-                raise ValueError("Ambiguous run_bash - both command_line and argv are set")
-            if command_line:
-                return command_line
-            if argv:
-                return commandline_equivalent_for_argv(argv)
-            if command:
-                return command
-            raise ValueError("No command found")
+    def get_display_command():
+        # load all available values so I can look for invalid combinations
+        command_line = yank(obj, "command_line", None)
+        argv = yank(obj, "argv", [])
+        command = yank(obj, "command", None)
 
-        cmds = get_display_command()
+        if command_line and argv:
+            raise ValueError("Ambiguous run_bash - both command_line and argv are set")
+        if command_line:
+            return command_line
+        if argv:
+            return commandline_equivalent_for_argv(argv)
+        if command:
+            return command
+        raise ValueError("No command found")
 
-        # # TODO capture the max line length and return that somehow? so we can use it to negotitate splits?
-        # # TODO lets just make assistant messages (tool calls at least) allow to span as much left to right as needed?
-        # #    TODO and then do not wrap (+ warn if overflow) ... or allow wrap and indicate it? or is wrap ever an issue for understanding the commands?
-        # lines = cmds.split("\n")
-        # longest_line = max(len(line) for line in lines)
-        # print(f'{longest_line=}')
-        call_tree.add(_bash(cmds))
+    cmds = get_display_command()
 
-        # remove fields with special handling
-        stdin_text = yank(obj, "stdin_text")
+    # # TODO capture the max line length and return that somehow? so we can use it to negotitate splits?
+    # # TODO lets just make assistant messages (tool calls at least) allow to span as much left to right as needed?
+    # #    TODO and then do not wrap (+ warn if overflow) ... or allow wrap and indicate it? or is wrap ever an issue for understanding the commands?
+    # lines = cmds.split("\n")
+    # longest_line = max(len(line) for line in lines)
+    # print(f'{longest_line=}')
+    call_tree.add(_bash(cmds))
 
-        # rest of fields before stdin_text (TODO or show after?)
-        call_tree.list_key_value_pairs(obj)
+    # remove fields with special handling
+    stdin_text = yank(obj, "stdin_text")
 
-        # stdin_text as a special nested "file" like block (don't want first line to start after label)
-        if stdin_text:
-            # btw test case: ~/repos/github/g0t4/datasets/ask_traces/agents/2026-06/2026-06-05_005/1780704102-trace.json
-            # FYI I could inline this into the bash command text... but then I cannot differentiate if the model passed the `stdin_text` arg vs literally including the heredoc in the command_line arg
-            # the difference might seem subtle but it is the same as knowing wheter the model uses `cwd: 'path/to/foo'` tool arg vs prepending `cd path/to/foo`
-            stdin_text = _bash(format_heredoc_stdin(stdin_text))
-            # make it look kinda like a HEREDOC but keep it isolated from the command so it is easier to discern
-            call_tree.add().add(stdin_text)
+    # rest of fields before stdin_text (TODO or show after?)
+    call_tree.list_key_value_pairs(obj)
 
-    except Exception as err:
-        call_tree.add_error("Failed parsing command", err, arguments)
+    # stdin_text as a special nested "file" like block (don't want first line to start after label)
+    if stdin_text:
+        # btw test case: ~/repos/github/g0t4/datasets/ask_traces/agents/2026-06/2026-06-05_005/1780704102-trace.json
+        # FYI I could inline this into the bash command text... but then I cannot differentiate if the model passed the `stdin_text` arg vs literally including the heredoc in the command_line arg
+        # the difference might seem subtle but it is the same as knowing wheter the model uses `cwd: 'path/to/foo'` tool arg vs prepending `cd path/to/foo`
+        stdin_text = _bash(format_heredoc_stdin(stdin_text))
+        # make it look kinda like a HEREDOC but keep it isolated from the command so it is easier to discern
+        call_tree.add().add(stdin_text)
+
 
 
 def _add_run_in_neovim(arguments: str, tree: TreeWrapper):
@@ -1273,13 +1273,24 @@ def warn(tree: TreeWrapper, message: str):
 
 
 def add_tool_call_request(func_name: str, arguments: str, tree: TreeWrapper):
+    args_obj: dict | None = None
+    try:
+        args_obj = json.loads(arguments)
+    except (json.JSONDecodeError, ValueError):
+        args_obj = None
+    # child.add(_json(args_obj)) # debugging
+
+    # * common tool arguments
+    rationale = yank(args_obj, "rationale") if isinstance(args_obj, dict) else None
+    if rationale:
+        tree.add(rationale)
     child = tree.add(format_call_title(func_name))
 
     if func_name == "apply_patch":
         return _add_apply_patch(arguments, child)
 
     if func_name in ("run_bash", "run_process", "run_command"):
-        return add_run_bash__and_legacy_shell_tools(arguments, child)
+        return add_run_bash__and_legacy_shell_tools(args_obj, child)
 
     if func_name == "execute_in_current_xonsh":
         return _add_run_xonsh(arguments, child)
