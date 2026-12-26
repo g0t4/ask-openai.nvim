@@ -991,8 +991,8 @@ def build_tool_panel(
         # again, just stop if this is missing
         return root
 
+    panel = ToolPanel()
     if args.show_all:
-        panel = ToolPanel()
         panel.timing = parse_tool_call_timings(msg.raw)
         if panel.timing:
             panel.append_to(root)
