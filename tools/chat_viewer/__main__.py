@@ -41,7 +41,7 @@ from wes.printing.tree_wrapper import TreeWrapper
 from tools.chat_viewer.run_bash_formatter import commandline_equivalent_for_argv, format_heredoc_stdin
 from tools.chat_viewer.xonsh_formatter import parse_run_xonsh_arguments
 from tools.chat_viewer.timings import AssistantMessageTimingsDTO, parse_timings_from_message, format_stats_line
-from tools.chat_viewer.timing_utils import parse_tool_call_timings
+from tools.chat_viewer.timing_utils import ToolCallTimings, parse_tool_call_timings
 from tools.chat_viewer.theme import (
     header_bar,
     role_color,
@@ -954,9 +954,12 @@ class ToolResultOutput(Padding):
             yield from line
             yield Segment.line()
 
+
 @dataclass
 class ToolPanel:
-    errors: list[str] = ""
+    errors: list[str] = field(default_factory=list)
+    timing: ToolCallTimings | None = None
+
 
     # todo builder for this that is like below ToolResultOutput?
 
@@ -968,9 +971,10 @@ def build_tool_result_message(
     root = TreeWrapper.hidden_root()
 
     if args.show_all:
-        timings = parse_tool_call_timings(msg.raw)
-        if timings:
-            root.add(Align.right((f"[dim {color}]⏱️  {timings.formatted_duration}[/]")))
+        panel = ToolPanel()
+        panel.timing = parse_tool_call_timings(msg.raw)
+        if panel.timing:
+            root.add(Align.right((f"[dim {color}]⏱️  {panel.timing.formatted_duration}[/]")))
 
     # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
