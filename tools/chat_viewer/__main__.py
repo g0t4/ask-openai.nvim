@@ -991,8 +991,6 @@ def build_tool_panel(
     add_tool_result_gap(root)
 
     # * tool call _RESULT_
-    result_panel = TreeWrapper.hidden_root() # TODO push all this into a result builder that sits next to request builder
-
     # if a given tool should not use JSON decode then register it here:
     # PRN add more explicit registrations (i.e. run_xonsh? run_bash?)
     if func_name == "execute_in_current_xonsh":
@@ -1000,6 +998,7 @@ def build_tool_panel(
     else:
         result_content = decode_if_json(msg.content or "")
 
+    result_panel = TreeWrapper.hidden_root()
     rendered = func_name == "semantic_grep" and build_semantic_grep_result(result_panel, result_content, request)
     if not rendered and not build_mcp_tool_result(result_panel, result_content):
         result_panel.list_key_value_pairs(result_content)
