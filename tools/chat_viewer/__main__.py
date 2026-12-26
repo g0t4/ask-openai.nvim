@@ -989,11 +989,8 @@ def build_tool_result_message(
     content_root = root
     if request is not None and func_name:
         function = request.get("function") or {}
-        arguments = function.get("arguments")
-        if arguments:
-            add_tool_call_request(func_name, arguments, root)
-        else:
-            add_tool_call_request(func_name, "{}", root)
+        arguments = function.get("arguments") or "{}"
+        add_tool_call_request(func_name, arguments, root)
         # The formatter appends the call node (title + args) to root.
         if root.children:
             # YUCK this just wipes out everything that was built before the last child!
