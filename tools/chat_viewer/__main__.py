@@ -346,6 +346,8 @@ class SectionDTO:
     def get_renderable(self):
         # return RenderGroup(Text(self.content))
         lines = self.content.splitlines()
+        if not lines:
+            return _markdown("")
         header_line = lines[0]  # should be ## line always
         body = "\n".join(lines[1:])
 
