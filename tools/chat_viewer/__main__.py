@@ -1000,9 +1000,15 @@ def build_tool_panel(
 
     def nested():
         result_panel = TreeWrapper.hidden_root()
-        rendered = func_name == "semantic_grep" and build_semantic_grep_result(result_panel, result_content, request)
-        if not rendered and not build_mcp_tool_result(result_panel, result_content):
-            result_panel.list_key_value_pairs(result_content)
+
+        if func_name == "semantic_grep" and build_semantic_grep_result(result_panel, result_content, request):
+            return result_panel
+
+        if build_mcp_tool_result(result_panel, result_content):
+            return result_panel
+
+        # generic
+        result_panel.list_key_value_pairs(result_content)
         return result_panel
 
     result_panel = nested()
