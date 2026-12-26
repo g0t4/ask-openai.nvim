@@ -972,12 +972,6 @@ def build_tool_panel(
 ) -> TreeWrapper | None:
     root = TreeWrapper.hidden_root()
 
-    if args.show_all:
-        panel = ToolPanel()
-        panel.timing = parse_tool_call_timings(msg.raw)
-        if panel.timing:
-            panel.append_to(root)
-
     # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
     if request is None:
@@ -996,6 +990,12 @@ def build_tool_panel(
         )
         # again, just stop if this is missing
         return root
+
+    if args.show_all:
+        panel = ToolPanel()
+        panel.timing = parse_tool_call_timings(msg.raw)
+        if panel.timing:
+            panel.append_to(root)
 
     # Merge the originating tool call into this result box (post-fact review):
     # render the request name + arguments above the result so each result is
