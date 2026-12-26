@@ -983,7 +983,7 @@ def build_tool_result_message(
     content_root = root
     if request is not None and func_name:
         function = request.get("function") or {}
-        arguments = function.get("arguments") or "{}"
+        arguments = function.get("arguments") # FYI if you need default arguments for None case then add that when building each tool's request display
         add_tool_call_request(func_name, arguments, root)
         # The formatter appends the call node (title + args) to root.
         if root.children:
