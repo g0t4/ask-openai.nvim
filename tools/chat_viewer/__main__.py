@@ -981,6 +981,7 @@ def build_tool_panel(
     # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
     if request is None:
+        # PRN how about return a new ErrorPanel instead of shoehorning into a ToolPanel? both can have append_to()! and the caller doesn't have to know unless it changes the result
         root.add(
             f"[red]WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
         )
