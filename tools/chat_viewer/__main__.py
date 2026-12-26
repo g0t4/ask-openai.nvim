@@ -39,7 +39,6 @@ from tools.chat_viewer.markdown_utils import split_h2_markdown_sections
 from tools.chat_viewer.markdown_inline import style_markdown_text
 from wes.printing.tree_wrapper import TreeWrapper
 from tools.chat_viewer.run_bash_formatter import commandline_equivalent_for_argv, format_heredoc_stdin
-from tools.chat_viewer.xonsh_formatter import parse_run_xonsh_arguments
 from tools.chat_viewer.timings import AssistantMessageTimingsDTO, parse_timings_from_message, format_stats_line
 from tools.chat_viewer.timing_utils import ToolCallTimings, parse_tool_call_timings
 from tools.chat_viewer.theme import (
@@ -1062,13 +1061,41 @@ def _add_mcp_image_item(root: TreeWrapper, item: dict[str, Any]) -> None:
     root.add(RawEscape(escape_sequence))
 
 
-def _add_apply_patch(arguments: str, child: TreeWrapper):
-    try:
-        parsed = json.loads(arguments)
-    except Exception as err:
-        return child.add_error("Failed parsing arguments", err, arguments)
+class ToolCallRequest:
+    """Parsed view of a tool call request: name, raw arguments and parsed dict."""
 
-    if isinstance(parsed, dict) and "patch" in parsed:
+    def __init__(self, func_name: str, arguments: str):
+        self.func_name = func_name
+        self.arguments = arguments
+        self._decode_error: Exception | None = None
+        args: dict | None = None
+        try:
+            parsed = json.loads(arguments)
+            if isinstance(parsed, dict):
+                args = parsed
+        except (json.JSONDecodeError, ValueError) as err:
+            self._decode_error = err
+        self.args = args
+        # rationale is displayed separately by add_tool_call_request, so remove it from the args helpers see
+        self.rationale = yank(args, "rationale") if args is not None else None
+
+    @property
+    def decode_error(self) -> Exception | None:
+        return self._decode_error
+
+    def add_parse_error(self, child: TreeWrapper):
+        if self.decode_error is not None:
+            return child.add_error("Failed parsing arguments", self.decode_error, self.arguments)
+        # valid JSON that wasn't an object
+        return child.add(self.arguments)
+
+
+def _add_apply_patch(request: ToolCallRequest, child: TreeWrapper):
+    parsed = request.args
+    if parsed is None:
+        return request.add_parse_error(child)
+
+    if "patch" in parsed:
         patch_content = str(parsed["patch"])
         # Mirror the Clanker live display (dotfiles clanker_display.tool_panel):
         # show the patch as a side-by-side diff via wes.diff, falling back to
@@ -1085,10 +1112,7 @@ def _add_apply_patch(arguments: str, child: TreeWrapper):
         except Exception as err:
             return child.add_error("Failed adding patch", err, patch_content)
 
-    if isinstance(parsed, dict):
-        return child.add(json.dumps(parsed, ensure_ascii=False))
-
-    return child.add(str(parsed))
+    return child.add(json.dumps(parsed, ensure_ascii=False))
 
 
 def _apply_patch_preview_width() -> int:
@@ -1181,11 +1205,10 @@ def _json(data: dict) -> Text | Syntax:
     return _syntax(pretty, "json")
 
 
-def add_run_bash__and_legacy_shell_tools(obj: dict|None, call_tree: TreeWrapper):
+def add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: TreeWrapper):
+    obj = request.args
     if obj is None:
-        call_tree.add("[red]arguments did not parse from json[/]")
-        # TODO pass object with both string args and dict args
-        return call_tree.add_error("Failed parsing arguments", arguments)
+        return request.add_parse_error(call_tree)
 
     mode = yank(obj, "mode")
     if mode:
@@ -1234,15 +1257,14 @@ def add_run_bash__and_legacy_shell_tools(obj: dict|None, call_tree: TreeWrapper)
 
 
 
-def _add_run_in_neovim(arguments: str, tree: TreeWrapper):
-    try:
-        obj = json.loads(arguments)
-    except Exception as err:
-        return tree.add_error("Failed parsing arguments", err, arguments)
+def _add_run_in_neovim(request: ToolCallRequest, tree: TreeWrapper):
+    obj = request.args
+    if obj is None:
+        return request.add_parse_error(tree)
 
     code = obj.get("lua")
     if not isinstance(code, str):
-        return tree.add_error("Missing or invalid lua argument", Exception("lua must be a string"), arguments)
+        return tree.add_error("Missing or invalid lua argument", Exception("lua must be a string"), request.arguments)
 
     try:
         syntax = _lua(code)
@@ -1251,21 +1273,24 @@ def _add_run_in_neovim(arguments: str, tree: TreeWrapper):
         return tree.add_error("Failed adding Lua code", err, code)
 
 
-def _add_run_xonsh(arguments: str, tree: TreeWrapper):
-    try:
-        code, remaining_arguments = parse_run_xonsh_arguments(arguments)
-        tree.add(_syntax(code, "xonsh"))
-        tree.list_key_value_pairs(remaining_arguments)
-    except Exception as err:
-        tree.add_error("Failed parsing run_xonsh arguments", err, arguments)
+def _add_run_xonsh(request: ToolCallRequest, tree: TreeWrapper):
+    if request.args is None:
+        return request.add_parse_error(tree)
+
+    code = yank(request.args, "code")
+    if not isinstance(code, str):
+        return tree.add_error("Missing or invalid code argument", Exception("code must be a string"), request.arguments)
+
+    tree.add(_syntax(code, "xonsh"))
+    tree.list_key_value_pairs(request.args)
 
 
 def format_call_title(title):
     return f"{tool_icon(title)} [bold]{title}[/]"
 
 
-def _add_generic_tool(args_json_str: str, child: TreeWrapper):
-    child.list_json_key_value_pairs(args_json_str)
+def _add_generic_tool(request: ToolCallRequest, child):
+    return child.list_json_key_value_pairs(request.arguments)
 
 
 def warn(tree: TreeWrapper, message: str):
@@ -1273,35 +1298,29 @@ def warn(tree: TreeWrapper, message: str):
 
 
 def add_tool_call_request(func_name: str, arguments: str, tree: TreeWrapper):
-    args_obj: dict | None = None
-    try:
-        args_obj = json.loads(arguments)
-    except (json.JSONDecodeError, ValueError):
-        args_obj = None
-    # child.add(_json(args_obj)) # debugging
+    request = ToolCallRequest(func_name, arguments)
 
     # * common tool arguments
-    rationale = yank(args_obj, "rationale") if isinstance(args_obj, dict) else None
-    if rationale:
-        tree.add(rationale)
-    child = tree.add(format_call_title(func_name))
+    if request.rationale:
+        tree.add(request.rationale)
+    child = tree.add(format_call_title(request.func_name))
 
-    if func_name == "apply_patch":
-        return _add_apply_patch(arguments, child)
+    if request.func_name == "apply_patch":
+        return _add_apply_patch(request, child)
 
-    if func_name in ("run_bash", "run_process", "run_command"):
-        return add_run_bash__and_legacy_shell_tools(args_obj, child)
+    if request.func_name in ("run_bash", "run_process", "run_command"):
+        return add_run_bash__and_legacy_shell_tools(request, child)
 
-    if func_name == "execute_in_current_xonsh":
-        return _add_run_xonsh(arguments, child)
+    if request.func_name == "execute_in_current_xonsh":
+        return _add_run_xonsh(request, child)
 
-    if func_name == "run_xonsh":
-        return _add_run_xonsh(arguments, child)
+    if request.func_name == "run_xonsh":
+        return _add_run_xonsh(request, child)
 
-    if func_name == "run_in_neovim":
-        return _add_run_in_neovim(arguments, child)
+    if request.func_name == "run_in_neovim":
+        return _add_run_in_neovim(request, child)
 
-    return _add_generic_tool(arguments, child)
+    return _add_generic_tool(request, child)
 
 
 def build_raw_completion_message(msg: TraceMessageDTO) -> TreeWrapper | None:
