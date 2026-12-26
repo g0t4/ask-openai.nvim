@@ -973,10 +973,8 @@ class ToolPanel:
     errors: list[str] = field(default_factory=list)
     timing: ToolCallTimings | None = None
 
-    # TODO builder for this that is like below ToolResultOutput?
-
-    def append_to(self, root: TreeWrapper):
-        root.add(Align.right((f"[dim]⏱️  {self.timing.formatted_duration}[/]")))
+    def __rich_console__(self, console, options):
+        yield Align.right((f"[dim]⏱️  {self.timing.formatted_duration}[/]"))
 
 
 def build_tool_panel(
@@ -989,7 +987,6 @@ def build_tool_panel(
     if request is None:
         # always should have the request, so abort if not so I can fix that
         # you could dump results to aid troubleshooting but don't b/c then its tempting to format it special
-        # PRN pass back panel object and let caller handle append_to
         return ErrorOnlyPanel.create(
             f"WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
         )
@@ -1006,7 +1003,7 @@ def build_tool_panel(
     if args.show_all:
         panel.timing = parse_tool_call_timings(msg.raw)
         if panel.timing:
-            panel.append_to(root) # TODO this does not belong here long term
+            root.add(panel) # TODO this does not belong here long term, right now this only attaches timings
 
     # * tool call _REQUEST_
     function = request.get("function") or {}
