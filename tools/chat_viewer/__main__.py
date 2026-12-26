@@ -967,9 +967,10 @@ def build_tool_result_message(
 ) -> TreeWrapper | None:
     root = TreeWrapper.hidden_root()
 
-    timings = parse_tool_call_timings(msg.raw)
-    if args.show_all and timings:
-        root.add(Align.right((f"[dim {color}]⏱️  {timings.formatted_duration}[/]")))
+    if args.show_all:
+        timings = parse_tool_call_timings(msg.raw)
+        if timings:
+            root.add(Align.right((f"[dim {color}]⏱️  {timings.formatted_duration}[/]")))
 
     # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
