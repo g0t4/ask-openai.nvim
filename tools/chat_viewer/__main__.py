@@ -1513,17 +1513,19 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
     match msg.role:
         case "tool":
             root = build_tool_panel(msg, requests_by_id)
-            if isinstance(root, ErrorOnlyPanel):
-                # revisit where this happens, that was the point of pushing this concern outward, I should be able to separate building the panel from adding it to the tree
-                error_tree = TreeWrapper.hidden_root()
-                root.append_to(error_tree)
-                root = error_tree
         case "assistant_raw" | "user_raw":
             root = build_raw_completion_message(msg)
         case "assistant":
             root = build_assistant_message(msg)
         case "system" | "developer" | "user" | _:
             root = build_user_message(msg)
+
+    if isinstance(root, ErrorOnlyPanel):
+        # PRN expand usage to other cases beyond build_tool_panel
+        # PRN add other panel types
+        error_tree = TreeWrapper.hidden_root()
+        root.append_to(error_tree)
+        root = error_tree
 
     if root is None:
         if msg.role == "assistant" and msg.tool_calls:
