@@ -857,7 +857,7 @@ def get_tool_call_name(request: dict[str, Any] | None) -> str | None:
     return function.get("name")
 
 
-def add_tool_result_gap(tree: TreeWrapper) -> None:
+def ensure_one_blank_line(tree: TreeWrapper) -> None:
     """Ensure exactly one blank line separates the tool call args from its result.
 
     ``blank_line`` only inspects ``Text``/``str`` labels for a trailing newline;
@@ -933,7 +933,7 @@ def build_tool_panel(
     arguments = function.get("arguments") # FYI if you need default arguments for None case then add that when building each tool's request display
     add_tool_call_request(func_name, arguments, tool_panel)
 
-    add_tool_result_gap(tool_panel)
+    ensure_one_blank_line(tool_panel)
 
     # * tool call _RESULT_
     # if a given tool should not use JSON decode then register it here:
