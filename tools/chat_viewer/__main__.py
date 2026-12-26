@@ -1008,7 +1008,7 @@ def build_tool_panel(
     if args.show_all:
         panel.timing = parse_tool_call_timings(msg.raw)
         if panel.timing:
-            panel.append_to(root)
+            panel.append_to(root) # TODO this does not belong here long term
 
     # Merge the originating tool call into this result box (post-fact review):
     # render the request name + arguments above the result so each result is
