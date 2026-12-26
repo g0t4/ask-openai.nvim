@@ -970,9 +970,8 @@ def build_tool_result_message(
     #   request (function.name), never reverse-engineered from the result content
     request = get_tool_call_request(msg, requests_by_id)
     if request is None:
-        rich.print(
+        root.add(
             f"[red]WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
-            file=sys.stderr,
         )
 
     func_name = get_tool_call_name(request)
