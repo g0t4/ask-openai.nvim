@@ -959,15 +959,13 @@ class ToolResultOutput(Padding):
 class ErrorOnlyPanel:
     errors: list[str] = field(default_factory=list)
 
-    # TODO builder for this that is like below ToolResultOutput?
-
     @staticmethod
     def create(message: str):
         return ErrorOnlyPanel(errors=[message])
 
-    def append_to(self, root: TreeWrapper):
+    def __rich_console__(self, console, options):
         for e in self.errors:
-            root.add("[red]" + e + "[/]")
+            yield Segment("[red]" + e + "[/]")
 
 
 @dataclass
@@ -1514,9 +1512,9 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
     if isinstance(root, ErrorOnlyPanel):
         # PRN expand usage to other cases beyond build_tool_panel
         # PRN add other panel types
-        error_tree = TreeWrapper.hidden_root()
-        root.append_to(error_tree)
-        root = error_tree
+        #
+        # FYI if this is not the right spot then just push this inward once again:
+        root = TreeWrapper.hidden_root().add(root)
 
     if root is None:
         if msg.role == "assistant" and msg.tool_calls:
