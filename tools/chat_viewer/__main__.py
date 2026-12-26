@@ -805,7 +805,6 @@ def build_semantic_grep_result(root: TreeWrapper, content: Any, request: dict[st
 
     return build_semantic_grep_markdown_result(root, content, request) \
         or _unhandled()
-    # or build_semantic_grep_lsp_matches_result(root, content, request) \
 
 
 def _extract_semantic_grep_query(request: dict[str, Any] | None) -> str | None:
@@ -824,56 +823,6 @@ def _extract_semantic_grep_query(request: dict[str, Any] | None) -> str | None:
         if isinstance(query, str) and query:
             return query
     return None
-
-
-def build_semantic_grep_lsp_matches_result(root: TreeWrapper, content: Any, request: dict[str, Any] | None = None):
-    has_lsp_matches = isinstance(content, dict) \
-        and "matches" in content \
-        and isinstance(content["matches"], list)
-    if not has_lsp_matches:
-        return False
-
-    # * use the tool call request (query) to give the results context
-    query = _extract_semantic_grep_query(request)
-    if query:
-        root.add_with_markup(f"🔎 [bold]query:[/] {query}")
-        root.blank_line()
-
-    matches = content["matches"]
-    counter = 1  # show counter for easily tracking where I am at in the list
-    for match in matches:
-        # FYI only file/text are relevant for review (skip rest)
-        file = match.get("file")
-        end_line_base0 = match.get('end_line_base0')
-        start_line_base0 = match.get('start_line_base0')
-
-        skip = not args.show_all and is_preapproved(str(file))
-        if skip:
-            continue
-
-        header = f"🔍 MATCH {counter}"
-        if file:
-            header += f": [bold]{file}[/]"
-            if isinstance(start_line_base0, int) and isinstance(end_line_base0, int):
-                header += f":{start_line_base0+1}-{end_line_base0+1}"
-        root.add_with_markup(header)
-        # root.add_pretty(match) # useful for troubleshooting... dump it all, beautifully!
-
-        text = match.get("text", "")
-        if isinstance(text, str):
-            ext = os.path.splitext(file)[1].lstrip('.').lower() if file else ""
-            # CAREFUL this uses pygment to syntax highlight (color)... and I am opting into defaults whereas my tree.add_syntax() sets a diff theme
-            root.add(_syntax(text, ext or "text"))
-        else:
-            root.add_with_markup(f"[red bold]UNEXPECTED 'text' field type (rag matches s/b str only):[/]") \
-                .add(_pretty_no_truncate(text))
-        root.blank_line()
-
-        counter += 1
-
-    #  FYI could add a verbose flag to dump full matches (so can see all fields):
-    # pprint_asis(content) # for dumping full content
-    return True
 
 
 def build_tool_call_requests_by_id(messages: list[TraceMessageDTO]) -> dict[str, dict[str, Any]]:
