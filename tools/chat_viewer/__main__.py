@@ -973,6 +973,9 @@ def build_tool_result_message(
         root.add(
             f"[red]WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
         )
+        # always should have the request, so abort if not so I can fix that
+        # you could dump results to aid troubleshooting but don't b/c then its tempting to format it special
+        return root
 
     func_name = get_tool_call_name(request)
 
@@ -980,7 +983,7 @@ def build_tool_result_message(
     # render the request name + arguments above the result so each result is
     # self-contained (matches the Clanker live display).
     content_root = root
-    if request is not None and func_name:
+    if func_name:
         function = request.get("function") or {}
         arguments = function.get("arguments") # FYI if you need default arguments for None case then add that when building each tool's request display
         add_tool_call_request(func_name, arguments, root)
