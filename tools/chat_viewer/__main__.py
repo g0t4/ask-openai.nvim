@@ -1514,6 +1514,7 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
         case "tool":
             root = build_tool_panel(msg, requests_by_id)
             if isinstance(root, ErrorOnlyPanel):
+                # revisit where this happens, that was the point of pushing this concern outward, I should be able to separate building the panel from adding it to the tree
                 error_tree = TreeWrapper.hidden_root()
                 root.append_to(error_tree)
                 root = error_tree
