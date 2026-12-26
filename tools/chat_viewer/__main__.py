@@ -1320,10 +1320,6 @@ def _add_generic_tool(func_name: str, args_json_str: str, tree: TreeWrapper):
     child.list_json_key_value_pairs(args_json_str)
 
 
-def _handle_unknown_tool(arguments: str):
-    return arguments
-
-
 def warn(tree: TreeWrapper, message: str):
     tree.add(message + "\n", style="dim italic")
 
