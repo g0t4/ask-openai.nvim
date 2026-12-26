@@ -1005,8 +1005,6 @@ def build_tool_result_message(
 
     rendered = func_name == "semantic_grep" and build_semantic_grep_result(output, content, request)
     if not rendered and not build_mcp_tool_result(output, content):
-        if func_name != "inspect_video":
-            content_root.add("[yellow bold]⚠️ UNRECOGNIZED RESULT TYPE[/]")
         output.list_key_value_pairs(content)
 
     if output is not root and output.children:
@@ -1349,11 +1347,6 @@ def add_tool_call_request(func_name: str, arguments: str, tree: TreeWrapper):
         child = tree.add(format_call_title(func_name))
         return _add_run_in_neovim(arguments, child)
 
-    if func_name != "semantic_grep":
-        # FYI mark the allowed tool names like semantic_grep here so we only warn on new tools
-        warn(tree, f"No formatter for `{func_name}`, using generic fallback")
-
-    # FYI semantic_grep works good with generic right now:
     return _add_generic_tool(func_name, arguments, tree)
 
 
