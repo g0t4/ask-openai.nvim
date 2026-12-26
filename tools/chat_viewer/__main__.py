@@ -954,6 +954,10 @@ class ToolResultOutput(Padding):
             yield from line
             yield Segment.line()
 
+@dataclass
+class ToolPanel:
+    pass
+    # role: str = ""
 
 def build_tool_result_message(
     msg: TraceMessageDTO,
