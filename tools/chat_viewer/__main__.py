@@ -858,17 +858,21 @@ def get_tool_call_name(request: dict[str, Any] | None) -> str | None:
 
 
 def ensure_one_blank_line(tree: TreeWrapper) -> None:
-    """Ensure exactly one blank line separates the tool call args from its result.
+    """Ensure exactly one blank line at the end of the last content in `tree`
 
-    ``blank_line`` only inspects ``Text``/``str`` labels for a trailing newline;
-    the tool call formatters often attach a ``Syntax`` renderable whose code ends
-    in a newline (e.g. apply_patch). That already yields a trailing blank line, so
-    adding another would double the gap. This helper checks Syntax/Text/str and
-    only adds a blank line when the args do not already end on one.
+    That way whatever is added next for sure has one blank line and shouldn't have multiple blank lines.
     """
     if not tree.children:
+        # add the blank line b/c there are no children
         tree.add_no_markup("")
         return
+
+    # look for blank line at end of a prior child node (regardless nesting level, we should be able to find it...)
+    #
+    # the tool call formatters often attach a ``Syntax`` renderable whose code ends in a newline (e.g. apply_patch).
+    # That already yields a trailing blank line, so adding another would double the gap.
+    # This helper checks Syntax/Text/str and only adds a blank line when the args do not already end on one.
+    #
     last = tree.children[-1]
     label = last.label
     if isinstance(label, Text):
