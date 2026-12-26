@@ -955,55 +955,33 @@ class ToolResultOutput(Padding):
             yield Segment.line()
 
 
-@dataclass
-class ErrorOnlyPanel:
-    errors: list[str] = field(default_factory=list)
-
-    @staticmethod
-    def create(message: str):
-        return ErrorOnlyPanel(errors=[message])
-
-    def __rich_console__(self, console, options):
-        for e in self.errors:
-            yield Segment("[red]" + e + "[/]")
-
-
-@dataclass
-class ToolPanel:
-    errors: list[str] = field(default_factory=list)
-    timing: ToolCallTimings | None = None
-
-    def __rich_console__(self, console, options):
-        yield Align.right((f"[dim]⏱️  {self.timing.formatted_duration}[/]"))
-
-
 def build_tool_panel(
     msg: TraceMessageDTO,
     requests_by_id: dict[str, dict[str, Any]],
-) -> TreeWrapper | ErrorOnlyPanel | None:
+) -> TreeWrapper | None:
+
+    root = TreeWrapper.hidden_root()
 
     # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
     if request is None:
         # always should have the request, so abort if not so I can fix that
         # you could dump results to aid troubleshooting but don't b/c then its tempting to format it special
-        return ErrorOnlyPanel.create(
+        return root.add(
             f"WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
         )
 
     func_name = get_tool_call_name(request)
     if func_name is None:
         # again, just stop if this is missing
-        return ErrorOnlyPanel.create(
+        return root.add(
             f"[red]WARNING: missing function name for request={request}",
         )
 
-    root = TreeWrapper.hidden_root()
-    panel = ToolPanel()
     if args.show_all:
-        panel.timing = parse_tool_call_timings(msg.raw)
-        if panel.timing:
-            root.add(panel) # TODO this does not belong here long term, right now this only attaches timings
+        timing = parse_tool_call_timings(msg.raw)
+        if timing:
+            root.add(Align.right((f"[dim]⏱️  {timing.formatted_duration}[/]")))
 
     # * tool call _REQUEST_
     function = request.get("function") or {}
@@ -1500,13 +1478,6 @@ def print_message(msg: TraceMessageDTO, idx: int, requests_by_id: dict[str, dict
             root = build_assistant_message(msg)
         case "system" | "developer" | "user" | _:
             root = build_user_message(msg)
-
-    if isinstance(root, ErrorOnlyPanel):
-        # PRN expand usage to other cases beyond build_tool_panel
-        # PRN add other panel types
-        #
-        # FYI if this is not the right spot then just push this inward once again:
-        root = TreeWrapper.hidden_root().add(root)
 
     if root is None:
         if msg.role == "assistant" and msg.tool_calls:
