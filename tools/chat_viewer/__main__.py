@@ -956,8 +956,9 @@ class ToolResultOutput(Padding):
 
 @dataclass
 class ToolPanel:
-    pass
-    # role: str = ""
+    errors: list[str] = ""
+
+    # todo builder for this that is like below ToolResultOutput?
 
 def build_tool_result_message(
     msg: TraceMessageDTO,
