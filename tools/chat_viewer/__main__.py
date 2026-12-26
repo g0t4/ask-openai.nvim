@@ -985,7 +985,6 @@ def build_tool_panel(
     msg: TraceMessageDTO,
     requests_by_id: dict[str, dict[str, Any]],
 ) -> TreeWrapper | ErrorOnlyPanel | None:
-    root = TreeWrapper.hidden_root()
 
     # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
@@ -1004,6 +1003,7 @@ def build_tool_panel(
             f"[red]WARNING: missing function name for request={request}",
         )
 
+    root = TreeWrapper.hidden_root()
     panel = ToolPanel()
     if args.show_all:
         panel.timing = parse_tool_call_timings(msg.raw)
