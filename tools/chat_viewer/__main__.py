@@ -960,8 +960,11 @@ class ToolPanel:
     errors: list[str] = field(default_factory=list)
     timing: ToolCallTimings | None = None
 
+    # TODO builder for this that is like below ToolResultOutput?
 
-    # todo builder for this that is like below ToolResultOutput?
+    def append_to(self, root: TreeWrapper):
+        root.add(Align.right((f"[dim]⏱️  {self.timing.formatted_duration}[/]")))
+
 
 def build_tool_panel(
     msg: TraceMessageDTO,
@@ -973,7 +976,7 @@ def build_tool_panel(
         panel = ToolPanel()
         panel.timing = parse_tool_call_timings(msg.raw)
         if panel.timing:
-            root.add(Align.right((f"[dim]⏱️  {panel.timing.formatted_duration}[/]")))
+            panel.append_to(root)
 
     # * resolve tool call request so we show it with result and can have tool specific presentation
     request = get_tool_call_request(msg, requests_by_id)
