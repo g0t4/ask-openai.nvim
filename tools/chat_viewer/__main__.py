@@ -1019,9 +1019,6 @@ def build_tool_panel(
     add_tool_call_request(func_name, arguments, root)
     # The formatter appends the call node (title + args) to root.
     if root.children:
-        # YUCK this just wipes out everything that was built before the last child!
-        #  sure that works - ish to get just the one part we care about but it can drop stuff too like errors
-        #  would be better to rewrite how add_tool_call_request works with the new combined view in mind! (request + result in one box)
         content_root = root.children[-1]
 
     # Consistent single-blank-line gap between the tool call (args) and the
