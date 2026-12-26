@@ -1129,9 +1129,7 @@ def _add_mcp_image_item(root: TreeWrapper, item: dict[str, Any]) -> None:
     root.add(RawEscape(escape_sequence))
 
 
-def _add_apply_patch(arguments: str, tree: TreeWrapper):
-    child = tree.add(format_call_title("apply_patch"))
-
+def _add_apply_patch(arguments: str, child: TreeWrapper):
     try:
         parsed = json.loads(arguments)
     except Exception as err:
@@ -1333,8 +1331,7 @@ def format_call_title(title):
     return f"{tool_icon(title)} [bold]{title}[/]"
 
 
-def _add_generic_tool(func_name: str, args_json_str: str, tree: TreeWrapper):
-    child = tree.add(format_call_title(func_name))
+def _add_generic_tool(args_json_str: str, child: TreeWrapper):
     child.list_json_key_value_pairs(args_json_str)
 
 
@@ -1343,26 +1340,24 @@ def warn(tree: TreeWrapper, message: str):
 
 
 def add_tool_call_request(func_name: str, arguments: str, tree: TreeWrapper):
+    child = tree.add(format_call_title(func_name))
+
     if func_name == "apply_patch":
-        return _add_apply_patch(arguments, tree)
+        return _add_apply_patch(arguments, child)
 
     if func_name in ("run_bash", "run_process", "run_command"):
-        child = tree.add(format_call_title(func_name))
         return add_run_bash__and_legacy_shell_tools(arguments, child)
 
     if func_name == "execute_in_current_xonsh":
-        child = tree.add(format_call_title(func_name))
         return _add_run_xonsh(arguments, child)
 
     if func_name == "run_xonsh":
-        child = tree.add(format_call_title(func_name))
         return _add_run_xonsh(arguments, child)
 
     if func_name == "run_in_neovim":
-        child = tree.add(format_call_title(func_name))
         return _add_run_in_neovim(arguments, child)
 
-    return _add_generic_tool(func_name, arguments, tree)
+    return _add_generic_tool(arguments, child)
 
 
 def build_raw_completion_message(msg: TraceMessageDTO) -> TreeWrapper | None:
