@@ -977,21 +977,26 @@ def build_tool_result_message(
         return root
 
     func_name = get_tool_call_name(request)
+    if func_name is None:
+        root.add(
+            f"[red]WARNING: missing function name for request={request}",
+        )
+        # again, just stop if this is missing
+        return root
 
     # Merge the originating tool call into this result box (post-fact review):
     # render the request name + arguments above the result so each result is
     # self-contained (matches the Clanker live display).
     content_root = root
-    if func_name:
-        function = request.get("function") or {}
-        arguments = function.get("arguments") # FYI if you need default arguments for None case then add that when building each tool's request display
-        add_tool_call_request(func_name, arguments, root)
-        # The formatter appends the call node (title + args) to root.
-        if root.children:
-            # YUCK this just wipes out everything that was built before the last child!
-            #  sure that works - ish to get just the one part we care about but it can drop stuff too like errors
-            #  would be better to rewrite how add_tool_call_request works with the new combined view in mind! (request + result in one box)
-            content_root = root.children[-1]
+    function = request.get("function") or {}
+    arguments = function.get("arguments") # FYI if you need default arguments for None case then add that when building each tool's request display
+    add_tool_call_request(func_name, arguments, root)
+    # The formatter appends the call node (title + args) to root.
+    if root.children:
+        # YUCK this just wipes out everything that was built before the last child!
+        #  sure that works - ish to get just the one part we care about but it can drop stuff too like errors
+        #  would be better to rewrite how add_tool_call_request works with the new combined view in mind! (request + result in one box)
+        content_root = root.children[-1]
 
     # Consistent single-blank-line gap between the tool call (args) and the
     # result output, regardless of which formatter rendered the call.
