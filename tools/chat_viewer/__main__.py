@@ -772,25 +772,10 @@ def decode_if_json(content):
     return content
 
 
-def build_semantic_grep_markdown_result(root: TreeWrapper, content: str, request: dict[str, Any] | None = None) -> bool:
-    """Render the flattened markdown format (``## file:loc`` + fenced code block)."""
-    if not isinstance(content, str):
-        return False
+def build_semantic_grep_result(func_name: str, content: Any, request: dict[str, Any] | None = None):
+    if func_name != "semantic_grep":
+        return None
 
-    query = _extract_semantic_grep_query(request)
-    if query:
-        root.add_with_markup(f"🔎 [bold]query:[/] {query}")
-        root.blank_line()
-
-    if add_semantic_grep_markdown_sections(root, content):
-        return True
-
-    # not the expected H2-section format; fall back to plain markdown rendering
-    root.add(_markdown(content))
-    return True
-
-
-def build_semantic_grep_result(root: TreeWrapper, content: Any, request: dict[str, Any] | None = None) -> bool:
     """Dispatch a semantic_grep result to the builder matching its content format.
 
     We only reach this for literal ``semantic_grep`` requests, so the format can
@@ -799,12 +784,23 @@ def build_semantic_grep_result(root: TreeWrapper, content: Any, request: dict[st
       - dict with "matches" => the legacy Language Server matches objects format
     """
 
-    def _unhandled():
-        rich.print(f"[bold white on red]Unsupported semantic_grep content type, should be str or dict, but was {type(content)}[/]")
-        return False
+    root = TreeWrapper.hidden_root()
+    if not isinstance(content, str):
+        return root.add(
+            f"[bold white on red]Unsupported semantic_grep content type, should be str or dict, but was {type(content)}[/]",
+        )
 
-    return build_semantic_grep_markdown_result(root, content, request) \
-        or _unhandled()
+    query = _extract_semantic_grep_query(request)
+    if query:
+        root.add_with_markup(f"🔎 [bold]query:[/] {query}")
+        root.blank_line()
+
+    if add_semantic_grep_markdown_sections(root, content):
+        return root
+
+    # not the expected H2-section format; fall back to plain markdown rendering
+    root.add(_markdown(content))
+    return root
 
 
 def _extract_semantic_grep_query(request: dict[str, Any] | None) -> str | None:
@@ -947,35 +943,32 @@ def build_tool_panel(
     else:
         result_content = decode_if_json(msg.content or "")
 
-    def nested():
-        result_panel = TreeWrapper.hidden_root()
+    def build_generic_result():
+        root = TreeWrapper.hidden_root()
+        root.list_key_value_pairs(result_content)
+        return root
 
-        if func_name == "semantic_grep" and build_semantic_grep_result(result_panel, result_content, request):
-            return result_panel
+    result_panel = \
+        build_semantic_grep_result(func_name, result_content, request) \
+        or build_mcp_tool_result(result_content) \
+        or build_generic_result()
 
-        if build_mcp_tool_result(result_panel, result_content):
-            return result_panel
-
-        # generic
-        result_panel.list_key_value_pairs(result_content)
-        return result_panel
-
-    result_panel = nested()
-    if result_panel.children:
+    if result_panel and result_panel.children:
         # don't add result if there is no result! including no wrapper around it
         root.add(ToolResultOutput(result_panel))
 
     return root
 
 
-def build_mcp_tool_result(root: TreeWrapper, content: Any) -> bool:
+def build_mcp_tool_result(content: Any):
+    root = TreeWrapper.hidden_root()
     is_flattened_string = isinstance(content, str)
     if is_flattened_string:
         render_flat_string_tool_output(root, content)
-        return True
+        return root
 
     if not isinstance(content, list):
-        return False
+        return None
 
     for item in content:
         item_type = yank(item, "type")
@@ -994,7 +987,7 @@ def build_mcp_tool_result(root: TreeWrapper, content: Any) -> bool:
             # you could add tool specific detection or output guessing for syntax highlighting but not worth it for now
             root.add_no_markup(item_text)
 
-    return True
+    return root
 
 
 def render_flat_string_tool_output(root: TreeWrapper, content: Any) -> Text:
