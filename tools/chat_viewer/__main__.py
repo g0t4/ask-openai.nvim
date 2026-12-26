@@ -1005,6 +1005,7 @@ def build_tool_panel(
         result_panel.list_key_value_pairs(result_content)
 
     if result_panel.children:
+        # don't add result if there is no result! including no wrapper around it
         root.add(ToolResultOutput(result_panel))
 
     return root
