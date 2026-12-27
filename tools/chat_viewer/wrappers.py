@@ -28,14 +28,14 @@ class ToolCallRequest:
         # FYI if we had other formats to load from, i.e. yaml, we could add those here too
         # avoid blowing up if something is amiss or the wrong type
         #
-        self.raw_request: dict | None  = raw_request
+        self.raw_request: dict | None = raw_request
         #
         # * function/name
         function = raw_request.get("function") if isinstance(raw_request, dict) else None
         function = function if isinstance(function, dict) else {}
         self.func_name = function.get("name")
         #
-        self.rationale : str | None = None
+        self.rationale: str | None = None
         self._decode_error: Exception | None = None
         #
         # * raw arguments (usually a string)
@@ -43,7 +43,7 @@ class ToolCallRequest:
         self.raw_arguments = raw
         #
         # * parsed arguments
-        self.arguments: dict[str, Any] | None = None # PRN add other types? (list/number/boolean?)
+        self.arguments: dict[str, Any] | None = None  # PRN add other types? (list/number/boolean?)
         if isinstance(raw, dict):
             # again, be forgiving if raw is not expected string value
             self.arguments = raw
@@ -79,4 +79,3 @@ class ToolCallRequest:
         if self.raw_arguments is None:
             return child.add_with_markup("[red]missing arguments[/]")
         return child.add(self.raw_arguments)
-
