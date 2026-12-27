@@ -1069,8 +1069,9 @@ class ToolCallRequest:
 
     def __init__(self, raw_request: dict[str, Any] | None):
         # FYI if we had other formats to load from, i.e. yaml, we could add those here too
-        #
         # avoid blowing up if something is amiss or the wrong type
+        #
+        self.raw_request = raw_request
         #
         # * function/name
         function = raw_request.get("function") if isinstance(raw_request, dict) else None
