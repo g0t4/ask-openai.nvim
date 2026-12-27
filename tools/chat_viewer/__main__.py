@@ -1068,7 +1068,7 @@ class ToolCallRequest:
     arguments are extracted here so callers don't have to dig into the dict.
     """
 
-    def __init__(self, request: dict[str, Any]):
+    def __init__(self, request: dict[str, Any] | None):
         # FYI if we had other formats to load from, i.e. yaml, we could add those here too
         function = request.get("function") if isinstance(request, dict) else None
         function = function if isinstance(function, dict) else {}
