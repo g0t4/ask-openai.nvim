@@ -14,6 +14,7 @@ from rich.align import Align
 from rich.syntax import Syntax
 from tools.chat_viewer import TRACE_NOTES
 from tools.chat_viewer.message_panel import construct_message_panel
+from tools.chat_viewer.wrappers import ToolCallRequest
 from wes.syntax import load_palette, markdown_tables
 from wes.syntax.highlighting import highlight_source
 from wes.syntax.neovim_highlight import NeovimSession
@@ -1054,74 +1055,6 @@ def _add_mcp_image_item(root: TreeWrapper, item: dict[str, Any]) -> None:
 
     escape_sequence = f"\x1b]1337;File=inline=1:{base64}\x07"
     root.add(RawEscape(escape_sequence))
-
-
-class ToolCallRequest:
-    """Parsed view of a tool call request.
-
-    Especially useful to avoid parsing tool call arguments repeatedly/inconsistently.
-    Supports fan out of custom tool call handlers without the headache.
-
-    Expects the request dict to look like
-    ``{"function": {"name": str, "arguments": str | dict}}``; the name and raw
-    arguments are extracted here so callers don't have to dig into the dict.
-    """
-
-    def __init__(self, raw_request: dict[str, Any] | None):
-        # FYI if we had other formats to load from, i.e. yaml, we could add those here too
-        # avoid blowing up if something is amiss or the wrong type
-        #
-        self.raw_request = raw_request
-        #
-        # * function/name
-        function = raw_request.get("function") if isinstance(raw_request, dict) else None
-        function = function if isinstance(function, dict) else {}
-        self.func_name = function.get("name")
-        #
-        self.rationale : str | None = None
-        self._decode_error: Exception | None = None
-        #
-        # * raw arguments (usually a string)
-        raw = function.get("arguments")
-        self.raw_arguments = raw
-        #
-        # * parsed arguments
-        self.arguments: dict[str, Any] | None = None # PRN add other types? (list/number/boolean?)
-        if isinstance(raw, dict):
-            # again, be forgiving if raw is not expected string value
-            self.arguments = raw
-        elif isinstance(raw, str):
-            # when raw is a JSON string, then load it
-            # and be forgiving... track the error but don't spam because some consumers might not care
-            try:
-                parsed = json.loads(raw)
-                self.arguments = parsed
-                #
-                # for now don't both to check value after parsing
-                # but, we could log if it is not a dict
-                # though I would imagine list would be fine too depending on the tool
-                # if not isinstance(parsed, dict):
-                #    ?
-                # also could be a number => allow for now
-                # PRN add tests if I need to ensure this is allowed
-                # FYI IIRC there was a case where parsing the args (or maybe was result) as JSON was an issue... if you find it, document and test it
-            except (json.JSONDecodeError, ValueError) as err:
-                self._decode_error = err
-        if self.arguments is None:
-            return
-        # rationale is displayed separately by add_tool_call_request, so remove it from the args helpers see
-        if isinstance(self.arguments, dict):
-            self.rationale = pop(self.arguments, "rationale")
-        # PRN if there are other common fields for rationale, include them here
-        #   might also be helpful to have the ability for tool calls to override how this is parsed out and not be universal across tools...
-
-    def add_parse_error(self, child: TreeWrapper):
-        if self._decode_error is not None:
-            return child.add_error("Failed parsing arguments", self._decode_error, self.raw_arguments)
-        # valid JSON that wasn't an object, or missing arguments
-        if self.raw_arguments is None:
-            return child.add_with_markup("[red]missing arguments[/]")
-        return child.add(self.raw_arguments)
 
 
 def _add_apply_patch(request: ToolCallRequest, child: TreeWrapper):
