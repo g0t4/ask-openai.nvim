@@ -1213,19 +1213,18 @@ def _json(data: dict) -> Text | Syntax:
 
 
 def _add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: TreeWrapper):
-    obj = request.args
-    if obj is None:
+    if request.args is None:
         return request.add_parse_error(call_tree)
 
-    mode = pop(obj, "mode")
+    mode = pop(request.args, "mode")
     if mode:
         call_tree.add(Text.from_markup(f"[bold]legacy {mode=}[/]"))  # Ok to drop this too
 
     def get_display_command():
         # load all available values so I can look for invalid combinations
-        command_line = pop(obj, "command_line", None)
-        argv = pop(obj, "argv", [])
-        command = pop(obj, "command", None)
+        command_line = pop(request.args, "command_line", None)
+        argv = pop(request.args, "argv", [])
+        command = pop(request.args, "command", None)
 
         if command_line and argv:
             raise ValueError("Ambiguous run_bash - both command_line and argv are set")
@@ -1248,10 +1247,10 @@ def _add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: T
     call_tree.add(_bash(cmds))
 
     # remove fields with special handling
-    stdin_text = pop(obj, "stdin_text")
+    stdin_text = pop(request.args, "stdin_text")
 
     # rest of fields before stdin_text (TODO or show after?)
-    call_tree.list_key_value_pairs(obj)
+    call_tree.list_key_value_pairs(request.args)
 
     # stdin_text as a special nested "file" like block (don't want first line to start after label)
     if stdin_text:
