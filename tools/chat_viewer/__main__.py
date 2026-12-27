@@ -1265,8 +1265,8 @@ def format_call_title(title):
     return f"{tool_icon(title)} [bold]{title}[/]"
 
 
-def _add_generic_tool(request: ToolCallRequest, child):
-    return child.list_json_key_value_pairs(request.raw_arguments)
+def _add_generic_tool(request: ToolCallRequest, child: TreeWrapper):
+    return child.dump_yaml_like(request.arguments)
 
 
 def warn(tree: TreeWrapper, message: str):
