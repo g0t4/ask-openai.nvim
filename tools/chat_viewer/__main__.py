@@ -963,7 +963,11 @@ def _build_read_events_result(request: ToolCallRequest, result: ToolCallResult):
         root.add_with_markup(f"[red]Failed to parse read_events result: {result._decode_error}[/]")
         return root
     # * events array is the primary result
-    events = pop(result.parsed_content, "events")
+    hide_fields = {"event_id", "ts", "recorded_ts", "request_id", "proposal_id", "healthy", "version"}
+    events = [
+        {k: v for k, v in event.items() if k not in hide_fields}
+        for event in pop(result.parsed_content, "events")
+    ]
     # PRN
     root.dump_yaml_like(events)
     return root
