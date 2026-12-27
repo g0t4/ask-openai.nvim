@@ -16,7 +16,7 @@ class ToolCallRequest:
         # FYI if we had other formats to load from, i.e. yaml, we could add those here too
         # avoid blowing up if something is amiss or the wrong type
         #
-        self.raw_request = raw_request
+        self.raw_request: dict | None  = raw_request
         #
         # * function/name
         function = raw_request.get("function") if isinstance(raw_request, dict) else None
