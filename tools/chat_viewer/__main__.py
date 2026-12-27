@@ -937,6 +937,7 @@ def build_tool_panel(
         return root
 
     # FYI put most specific first, thus custom comes at front of list:
+    # and also FTR you could throw or return a result type to signal not to try subsequent handlers
     result_panel = \
         _build_results_for_read_events(request, result_content) \
         or build_semantic_grep_result(request, result_content) \
