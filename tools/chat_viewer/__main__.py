@@ -1077,8 +1077,8 @@ class ToolCallRequest:
         self._decode_error: Exception | None = None
         #
         self.args: dict[str, Any] | None = None
-        self.arguments = function.get("arguments")
-        raw = self.arguments
+        raw = function.get("arguments")
+        self.arguments = raw
         if isinstance(raw, dict):
             self.args = raw
         elif isinstance(raw, str):
