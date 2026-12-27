@@ -1060,6 +1060,9 @@ def _add_mcp_image_item(root: TreeWrapper, item: dict[str, Any]) -> None:
 class ToolCallRequest:
     """Parsed view of a tool call request.
 
+    Especially useful to avoid parsing tool call arguments repeatedly/inconsistently.
+    Supports fan out of custom tool call handlers without the headache.
+
     Expects the request dict to look like
     ``{"function": {"name": str, "arguments": str | dict}}``; the name and raw
     arguments are extracted here so callers don't have to dig into the dict.
@@ -1070,10 +1073,11 @@ class ToolCallRequest:
         function = request.get("function") if isinstance(request, dict) else None
         function = function if isinstance(function, dict) else {}
         self.func_name = function.get("name")
-        self.arguments = function.get("arguments")
         self.rationale = None
         self._decode_error: Exception | None = None
+        #
         self.args: dict[str, Any] | None = None
+        self.arguments = function.get("arguments")
         raw = self.arguments
         if isinstance(raw, dict):
             self.args = raw
