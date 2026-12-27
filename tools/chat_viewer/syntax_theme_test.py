@@ -134,7 +134,7 @@ def test_tool_call_request_parses_function_name_and_arguments():
     request = ToolCallRequest(tool_call_request('run_bash', json.dumps({'command_line': 'ls'})))
     assert request.func_name == 'run_bash'
     assert request.arguments == {'command_line': 'ls'}
-    assert request.decode_error is None
+    assert request._decode_error is None
 
 
 def test_tool_call_request_accepts_dict_arguments():
@@ -145,13 +145,13 @@ def test_tool_call_request_accepts_dict_arguments():
 def test_tool_call_request_with_invalid_json_reports_decode_error():
     request = ToolCallRequest(tool_call_request('run_bash', 'not json'))
     assert request.arguments is None
-    assert request.decode_error is not None
+    assert request._decode_error is not None
 
 
 def test_tool_call_request_with_non_object_json_has_no_args():
     request = ToolCallRequest(tool_call_request('run_bash', '["a", "b"]'))
     assert request.arguments is None
-    assert request.decode_error is None
+    assert request._decode_error is None
 
 
 def test_tool_call_request_with_missing_arguments():

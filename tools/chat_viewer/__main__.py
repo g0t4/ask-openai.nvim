@@ -1115,13 +1115,9 @@ class ToolCallRequest:
         # PRN if there are other common fields for rationale, include them here
         #   might also be helpful to have the ability for tool calls to override how this is parsed out and not be universal across tools...
 
-    @property
-    def decode_error(self) -> Exception | None:
-        return self._decode_error
-
     def add_parse_error(self, child: TreeWrapper):
-        if self.decode_error is not None:
-            return child.add_error("Failed parsing arguments", self.decode_error, self.raw_arguments)
+        if self._decode_error is not None:
+            return child.add_error("Failed parsing arguments", self._decode_error, self.raw_arguments)
         # valid JSON that wasn't an object, or missing arguments
         if self.raw_arguments is None:
             return child.add_with_markup("[red]missing arguments[/]")
