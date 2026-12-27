@@ -133,24 +133,24 @@ def test_apply_patch_falls_back_to_syntax_highlighting_for_unrenderable_payload(
 def test_tool_call_request_parses_function_name_and_arguments():
     request = ToolCallRequest(tool_call_request('run_bash', json.dumps({'command_line': 'ls'})))
     assert request.func_name == 'run_bash'
-    assert request.args == {'command_line': 'ls'}
+    assert request.arguments == {'command_line': 'ls'}
     assert request.decode_error is None
 
 
 def test_tool_call_request_accepts_dict_arguments():
     request = ToolCallRequest(tool_call_request('run_bash', {'command_line': 'ls'}))
-    assert request.args == {'command_line': 'ls'}
+    assert request.arguments == {'command_line': 'ls'}
 
 
 def test_tool_call_request_with_invalid_json_reports_decode_error():
     request = ToolCallRequest(tool_call_request('run_bash', 'not json'))
-    assert request.args is None
+    assert request.arguments is None
     assert request.decode_error is not None
 
 
 def test_tool_call_request_with_non_object_json_has_no_args():
     request = ToolCallRequest(tool_call_request('run_bash', '["a", "b"]'))
-    assert request.args is None
+    assert request.arguments is None
     assert request.decode_error is None
 
 
@@ -158,7 +158,7 @@ def test_tool_call_request_with_missing_arguments():
     request = ToolCallRequest({'id': 'call_1', 'function': {'name': 'run_bash'}})
     assert request.func_name == 'run_bash'
     assert request.raw_arguments is None
-    assert request.args is None
+    assert request.arguments is None
 
 
 def test_add_tool_call_request_renders_invalid_json_arguments():
