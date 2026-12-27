@@ -1070,19 +1070,21 @@ class ToolCallRequest:
     """Parsed view of a tool call request: name, raw arguments and parsed dict."""
 
     def __init__(self, func_name: str, arguments: str):
+        # FYI if we had other formats to load from, i.e. yaml, we could add those here too
         self.func_name = func_name
         self.arguments = arguments
         self._decode_error: Exception | None = None
-        args: dict | None = None
+        self.args: dict[str, Any] | None = None
         try:
             parsed = json.loads(arguments)
             if isinstance(parsed, dict):
-                args = parsed
+                self.args = parsed
         except (json.JSONDecodeError, ValueError) as err:
             self._decode_error = err
-        self.args = args
+        if self.args is None:
+            return
         # rationale is displayed separately by add_tool_call_request, so remove it from the args helpers see
-        self.rationale = pop(args, "rationale") if args is not None else None
+        self.rationale = pop(self.args, "rationale")
 
     @property
     def decode_error(self) -> Exception | None:
