@@ -1081,12 +1081,18 @@ class ToolCallRequest:
         self.rationale : str | None = None
         self._decode_error: Exception | None = None
         #
-        self.arguments: dict[str, Any] | None = None
+        # * raw arguments (usually a string)
         raw = function.get("arguments")
         self.raw_arguments = raw
+        #
+        # * parsed arguments
+        self.arguments: dict[str, Any] | None = None
         if isinstance(raw, dict):
+            # again, be forgiving if raw is not expected string value
             self.arguments = raw
         elif isinstance(raw, str):
+            # when raw is a JSON string, then load it
+            # and be forgiving... track the error but don't spam because some consumers might not care
             try:
                 parsed = json.loads(raw)
                 if isinstance(parsed, dict):
