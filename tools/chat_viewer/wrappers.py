@@ -1,6 +1,18 @@
 import json
 from typing import Any
 
+
+def pop(mapping, key: str, default=None):
+    """
+    Safe version of `dict.pop` that doesn't throw if the key is not present
+    think `pop(key) + get(key)` combined
+    """
+    value = mapping.get(key, default)
+    if key in mapping:
+        del mapping[key]
+    return value
+
+
 class ToolCallRequest:
     """Parsed view of a tool call request.
 

@@ -14,7 +14,7 @@ from rich.align import Align
 from rich.syntax import Syntax
 from tools.chat_viewer import TRACE_NOTES
 from tools.chat_viewer.message_panel import construct_message_panel
-from tools.chat_viewer.wrappers import ToolCallRequest
+from tools.chat_viewer.wrappers import ToolCallRequest, pop
 from wes.syntax import load_palette, markdown_tables
 from wes.syntax.highlighting import highlight_source
 from wes.syntax.neovim_highlight import NeovimSession
@@ -439,17 +439,6 @@ def _pretty_no_truncate(text: Any):
         indent_guides=False,
         expand_all=True,
     )
-
-
-def pop(mapping, key: str, default=None):
-    """
-    Safe version of `dict.pop` that doesn't throw if the key is not present
-    think `pop(key) + get(key)` combined
-    """
-    value = mapping.get(key, default)
-    if key in mapping:
-        del mapping[key]
-    return value
 
 
 def load_jsonl_records(path: Path) -> Iterable[dict[str, Any]]:
