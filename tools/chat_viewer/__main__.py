@@ -853,13 +853,6 @@ def get_tool_call_request(
     return requests_by_id.get(call_id)
 
 
-def get_tool_call_name(request: dict[str, Any] | None) -> str | None:
-    if not request:
-        return None
-    function = request.get("function") or {}
-    return function.get("name")
-
-
 def ensure_one_blank_line(tree: TreeWrapper) -> None:
     """Ensure exactly one blank line at the end of the last content in `tree`
 
@@ -923,8 +916,9 @@ def build_tool_panel(
             f"WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
         )
 
-    func_name = get_tool_call_name(request)
-    if func_name is None:
+    parsed_request = ToolCallRequest(request)
+    func_name = parsed_request.func_name
+    if not func_name:
         # again, just stop if this is missing
         return tool_panel.add(
             f"[red]WARNING: missing function name for request={request}",
@@ -936,9 +930,6 @@ def build_tool_panel(
             tool_panel.add(Align.right((f"[dim]⏱️  {timing.formatted_duration}[/]")))
 
     # * tool call _REQUEST_
-    function = request.get("function") or {}
-    arguments = function.get("arguments") # FYI if you need default arguments for None case then add that when building each tool's request display
-    parsed_request = ToolCallRequest(func_name, arguments)
     add_tool_call_request(parsed_request, tool_panel)
 
     ensure_one_blank_line(tool_panel)
@@ -1067,20 +1058,32 @@ def _add_mcp_image_item(root: TreeWrapper, item: dict[str, Any]) -> None:
 
 
 class ToolCallRequest:
-    """Parsed view of a tool call request: name, raw arguments and parsed dict."""
+    """Parsed view of a tool call request.
 
-    def __init__(self, func_name: str, arguments: str):
+    Expects the request dict to look like
+    ``{"function": {"name": str, "arguments": str | dict}}``; the name and raw
+    arguments are extracted here so callers don't have to dig into the dict.
+    """
+
+    def __init__(self, request: dict[str, Any]):
         # FYI if we had other formats to load from, i.e. yaml, we could add those here too
-        self.func_name = func_name
-        self.arguments = arguments
+        function = request.get("function") if isinstance(request, dict) else None
+        function = function if isinstance(function, dict) else {}
+        self.func_name = function.get("name")
+        self.arguments = function.get("arguments")
+        self.rationale = None
         self._decode_error: Exception | None = None
         self.args: dict[str, Any] | None = None
-        try:
-            parsed = json.loads(arguments)
-            if isinstance(parsed, dict):
-                self.args = parsed
-        except (json.JSONDecodeError, ValueError) as err:
-            self._decode_error = err
+        raw = self.arguments
+        if isinstance(raw, dict):
+            self.args = raw
+        elif isinstance(raw, str):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    self.args = parsed
+            except (json.JSONDecodeError, ValueError) as err:
+                self._decode_error = err
         if self.args is None:
             return
         # rationale is displayed separately by add_tool_call_request, so remove it from the args helpers see
@@ -1093,7 +1096,9 @@ class ToolCallRequest:
     def add_parse_error(self, child: TreeWrapper):
         if self.decode_error is not None:
             return child.add_error("Failed parsing arguments", self.decode_error, self.arguments)
-        # valid JSON that wasn't an object
+        # valid JSON that wasn't an object, or missing arguments
+        if self.arguments is None:
+            return child.add_with_markup("[red]missing arguments[/]")
         return child.add(self.arguments)
 
 
