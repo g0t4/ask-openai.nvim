@@ -14,7 +14,7 @@ from rich.align import Align
 from rich.syntax import Syntax
 from tools.chat_viewer import TRACE_NOTES
 from tools.chat_viewer.message_panel import construct_message_panel
-from tools.chat_viewer.wrappers import ToolCallRequest, pop
+from tools.chat_viewer.wrappers import ToolCallRequest, ToolCallResult, pop
 from wes.syntax import load_palette, markdown_tables
 from wes.syntax.highlighting import highlight_source
 from wes.syntax.neovim_highlight import NeovimSession
@@ -926,7 +926,9 @@ def build_tool_panel(
     # * tool call _RESULT_
     # if a given tool should not use JSON decode then register it here:
     # PRN add more explicit registrations (i.e. run_xonsh? run_bash?)
-    if request.func_name == "execute_in_current_xonsh":
+    is_xonsh = request.func_name == "execute_in_current_xonsh"
+    result = ToolCallResult(msg.content)
+    if is_xonsh:
         result_content = msg.content
     else:
         result_content = decode_if_json(msg.content or "")
@@ -939,7 +941,7 @@ def build_tool_panel(
     # FYI put most specific first, thus custom comes at front of list:
     # and also FTR you could throw or return a result type to signal not to try subsequent handlers
     result_panel = \
-        _build_read_events_result(request, result_content) \
+        _build_read_events_result(request, result) \
         or _build_semantic_grep_result(request, result_content) \
         or _build_mcp_tool_result(result_content) \
         or _build_generic_result()
@@ -951,11 +953,13 @@ def build_tool_panel(
     return tool_panel
 
 
-def _build_read_events_result(request: ToolCallRequest, content: Any):
+def _build_read_events_result(request: ToolCallRequest, result: ToolCallResult):
     if request.func_name != "read_events":
         return None
-    # TODO
-    pass
+    # * events array is the primary result
+    # * PRN parse the events array out of result.parsed_content (falling back to result.raw_content)
+    #   and rendering it. Consumers should check result._decode_error if they care.
+    return None
 
 
 def _build_mcp_tool_result(content: Any):

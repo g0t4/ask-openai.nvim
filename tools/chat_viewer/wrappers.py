@@ -79,3 +79,27 @@ class ToolCallRequest:
         if self.raw_arguments is None:
             return child.add_with_markup("[red]missing arguments[/]")
         return child.add(self.raw_arguments)
+
+
+class ToolCallResult:
+    """Parsed view of a tool call result.
+
+    Mirrors ToolCallRequest: the raw content is kept, and if it looks like a
+    JSON string it is parsed in a forgiving way. Failures to decode are
+    captured in ``_decode_error`` rather than raised or logged, so consumers
+    that care can inspect it and consumers that don't don't need to handle it.
+    """
+
+    def __init__(self, raw_content: Any):
+        self.raw_content: Any = raw_content
+        self.parsed_content: Any = None
+        self._decode_error: Exception | None = None
+        #
+        # * parse raw content as JSON if it is a string; non-string content is kept as-is
+        if isinstance(raw_content, str):
+            try:
+                self.parsed_content = json.loads(raw_content)
+            except (json.JSONDecodeError, ValueError) as err:
+                self._decode_error = err
+        elif raw_content is not None:
+            self.parsed_content = raw_content
