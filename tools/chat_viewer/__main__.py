@@ -1070,8 +1070,11 @@ class ToolCallRequest:
 
     def __init__(self, request: dict[str, Any] | None):
         # FYI if we had other formats to load from, i.e. yaml, we could add those here too
+        #
+        # avoid blowing up if something is amiss or the wrong type
         function = request.get("function") if isinstance(request, dict) else None
         function = function if isinstance(function, dict) else {}
+        #
         self.func_name = function.get("name")
         self.rationale = None
         self._decode_error: Exception | None = None
