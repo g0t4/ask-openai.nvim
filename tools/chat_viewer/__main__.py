@@ -1078,7 +1078,7 @@ class ToolCallRequest:
         #
         self.args: dict[str, Any] | None = None
         raw = function.get("arguments")
-        self.arguments = raw
+        self.raw_arguments = raw
         if isinstance(raw, dict):
             self.args = raw
         elif isinstance(raw, str):
@@ -1099,11 +1099,11 @@ class ToolCallRequest:
 
     def add_parse_error(self, child: TreeWrapper):
         if self.decode_error is not None:
-            return child.add_error("Failed parsing arguments", self.decode_error, self.arguments)
+            return child.add_error("Failed parsing arguments", self.decode_error, self.raw_arguments)
         # valid JSON that wasn't an object, or missing arguments
-        if self.arguments is None:
+        if self.raw_arguments is None:
             return child.add_with_markup("[red]missing arguments[/]")
-        return child.add(self.arguments)
+        return child.add(self.raw_arguments)
 
 
 def _add_apply_patch(request: ToolCallRequest, child: TreeWrapper):
@@ -1279,7 +1279,7 @@ def _add_run_in_neovim(request: ToolCallRequest, tree: TreeWrapper):
 
     code = obj.get("lua")
     if not isinstance(code, str):
-        return tree.add_error("Missing or invalid lua argument", Exception("lua must be a string"), request.arguments)
+        return tree.add_error("Missing or invalid lua argument", Exception("lua must be a string"), request.raw_arguments)
 
     try:
         syntax = _lua(code)
@@ -1294,7 +1294,7 @@ def _add_run_xonsh(request: ToolCallRequest, tree: TreeWrapper):
 
     code = pop(request.args, "code")
     if not isinstance(code, str):
-        return tree.add_error("Missing or invalid code argument", Exception("code must be a string"), request.arguments)
+        return tree.add_error("Missing or invalid code argument", Exception("code must be a string"), request.raw_arguments)
 
     tree.add(_syntax(code, "xonsh"))
     tree.list_key_value_pairs(request.args)
@@ -1305,7 +1305,7 @@ def format_call_title(title):
 
 
 def _add_generic_tool(request: ToolCallRequest, child):
-    return child.list_json_key_value_pairs(request.arguments)
+    return child.list_json_key_value_pairs(request.raw_arguments)
 
 
 def warn(tree: TreeWrapper, message: str):

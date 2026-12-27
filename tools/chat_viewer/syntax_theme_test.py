@@ -157,7 +157,7 @@ def test_tool_call_request_with_non_object_json_has_no_args():
 def test_tool_call_request_with_missing_arguments():
     request = ToolCallRequest({'id': 'call_1', 'function': {'name': 'run_bash'}})
     assert request.func_name == 'run_bash'
-    assert request.arguments is None
+    assert request.raw_arguments is None
     assert request.args is None
 
 
