@@ -954,12 +954,19 @@ def build_tool_panel(
 
 
 def _build_read_events_result(request: ToolCallRequest, result: ToolCallResult):
-    if request.func_name != "read_events":
+    if request.func_name != "read_events" \
+        and request.func_name != "wait_and_read_events":
         return None
+    root = TreeWrapper.hidden_root()
+    if result._decode_error:
+        # TODO move to shared helper on result
+        root.add_with_markup(f"[red]Failed to parse read_events result: {result._decode_error}[/]")
+        return root
     # * events array is the primary result
-    # * PRN parse the events array out of result.parsed_content (falling back to result.raw_content)
-    #   and rendering it. Consumers should check result._decode_error if they care.
-    return None
+    events = pop(result.parsed_content, "events")
+    # PRN
+    root.dump_yaml_like(events)
+    return root
 
 
 def _build_mcp_tool_result(content: Any):
