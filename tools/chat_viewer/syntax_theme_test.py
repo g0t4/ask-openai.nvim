@@ -7,7 +7,7 @@ from rich.console import Console
 from rich.syntax import Syntax
 from rich.text import Text
 
-from tools.chat_viewer.__main__ import _markdown, add_tool_call_request
+from tools.chat_viewer.__main__ import ToolCallRequest, _markdown, add_tool_call_request
 from wes.printing.tree_wrapper import TreeWrapper
 from wes.syntax import load_palette
 
@@ -44,7 +44,7 @@ def test_process_and_xonsh_arguments_use_shared_rendering_without_bat(monkeypatc
     ]
     for tool, arguments, language in cases:
         tree = TreeWrapper.hidden_root()
-        add_tool_call_request(tool, json.dumps(arguments), tree)
+        add_tool_call_request(ToolCallRequest(tool, json.dumps(arguments)), tree)
         call = tree.children[0]
         snippet = call.children[0].label
         if isinstance(snippet, Syntax):
@@ -76,8 +76,7 @@ def test_process_and_xonsh_arguments_use_shared_rendering_without_bat(monkeypatc
 def test_run_bash_uses_neovim_function_call_color_for_external_commands():
     tree = TreeWrapper.hidden_root()
     add_tool_call_request(
-        'run_bash',
-        json.dumps({'command_line': "git status --short | jq -r '.code' trace.json"}),
+        ToolCallRequest('run_bash', json.dumps({'command_line': "git status --short | jq -r '.code' trace.json"})),
         tree,
     )
     output = io.StringIO()
@@ -93,7 +92,7 @@ def test_run_bash_uses_neovim_function_call_color_for_external_commands():
 def test_apply_patch_renders_side_by_side_with_shared_diff_colors():
     patch = '*** Begin Patch\n*** Add File: new.py\n+hello\n*** Update File: old.py\n*** Move to: renamed.py\n@@\n-old\n+new\n context\n*** Delete File: gone.py\n*** End Patch\n'
     tree = TreeWrapper.hidden_root()
-    add_tool_call_request('apply_patch', json.dumps({'patch': patch}), tree)
+    add_tool_call_request(ToolCallRequest('apply_patch', json.dumps({'patch': patch})), tree)
     snippet = tree.children[0].children[0].label
     # wes.diff.apply_patch renders a side-by-side preview (like the Clanker
     # live display) instead of the raw patch syntax highlighting
@@ -121,7 +120,7 @@ def test_apply_patch_falls_back_to_syntax_highlighting_for_unrenderable_payload(
     # missing *** End Patch => render_apply_patch declines => raw apply-patch highlighting
     patch = '*** Begin Patch\n*** Update File: old.py\n@@\n-old\n+new\n'
     tree = TreeWrapper.hidden_root()
-    add_tool_call_request('apply_patch', json.dumps({'patch': patch}), tree)
+    add_tool_call_request(ToolCallRequest('apply_patch', json.dumps({'patch': patch})), tree)
     snippet = tree.children[0].children[0].label
     assert isinstance(snippet, Syntax)
     assert snippet.code == patch

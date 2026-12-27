@@ -934,7 +934,8 @@ def build_tool_panel(
     # * tool call _REQUEST_
     function = request.get("function") or {}
     arguments = function.get("arguments") # FYI if you need default arguments for None case then add that when building each tool's request display
-    add_tool_call_request(func_name, arguments, tool_panel)
+    parsed_request = ToolCallRequest(func_name, arguments)
+    add_tool_call_request(parsed_request, tool_panel)
 
     ensure_one_blank_line(tool_panel)
 
@@ -1297,9 +1298,7 @@ def warn(tree: TreeWrapper, message: str):
     tree.add(message + "\n", style="dim italic")
 
 
-def add_tool_call_request(func_name: str, arguments: str, tree: TreeWrapper):
-    request = ToolCallRequest(func_name, arguments)
-
+def add_tool_call_request(request: ToolCallRequest, tree: TreeWrapper):
     # * common tool arguments
     if request.rationale:
         tree.add(request.rationale)
