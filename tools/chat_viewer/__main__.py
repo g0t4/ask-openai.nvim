@@ -917,8 +917,7 @@ def build_tool_panel(
         )
 
     parsed_request = ToolCallRequest(request)
-    func_name = parsed_request.func_name
-    if not func_name:
+    if not parsed_request.func_name:
         # again, just stop if this is missing
         return tool_panel.add(
             f"[red]WARNING: missing function name for request={request}",
@@ -937,7 +936,7 @@ def build_tool_panel(
     # * tool call _RESULT_
     # if a given tool should not use JSON decode then register it here:
     # PRN add more explicit registrations (i.e. run_xonsh? run_bash?)
-    if func_name == "execute_in_current_xonsh":
+    if parsed_request.func_name == "execute_in_current_xonsh":
         result_content = msg.content
     else:
         result_content = decode_if_json(msg.content or "")
@@ -948,7 +947,7 @@ def build_tool_panel(
         return root
 
     result_panel = \
-        build_semantic_grep_result(func_name, result_content, request) \
+        build_semantic_grep_result(parsed_request.func_name, result_content, request) \
         or build_mcp_tool_result(result_content) \
         or build_generic_result()
 
