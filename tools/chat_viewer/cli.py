@@ -25,6 +25,7 @@ class ChatViewerArgs(argparse.Namespace):
     show_stats: bool = False
     refresh_cache: bool = False
     max_width: int = 160
+    replay: bool = False
 
 
 @dataclass
@@ -69,6 +70,11 @@ def build_parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         dest="show_stats",
         help="show per-message timing stats (default: off; use --no-stats to disable)",
+    )
+    parser.add_argument(
+        "--replay",
+        action="store_true",
+        help="replay messages with delays mirroring record-level timestamps (.jsonl traces only)",
     )
     parser.add_argument(
         "--max-width",

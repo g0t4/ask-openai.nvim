@@ -2,12 +2,14 @@
 
 import atexit
 import json
+import time
 import difflib
 import os
 import sys
 import subprocess
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from rich.console import Console, Group
 from rich.align import Align
@@ -1530,7 +1532,11 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
     show_model_info(trace.model_name)
 
     render_messages_to_console(console, messages, full_width=full_width)
+    _render_trace_tail(trace)
 
+
+def _render_trace_tail(trace: TraceDTO) -> None:
+    messages = trace.messages
     from tools.chat_viewer.timings_summary import TimingEntry, build_timings_summary
     summaries = {}
     for message_number, message in enumerate(messages, start=1):
@@ -1600,6 +1606,48 @@ def render_trace_to_console(console, trace: TraceDTO, *, full_width=False) -> No
         _console.print(Text(content))
 
 
+def _parse_record_timestamp(value):
+    """Parse a record-level timestamp, returning None when absent or malformed."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def render_trace_replayed(console, trace: TraceDTO, record_timestamps, *, full_width=False) -> None:
+    """Print messages one at a time, sleeping the inter-record delta between each."""
+    global _console
+    _console = console
+
+    show_model_info(trace.model_name)
+
+    messages = trace.messages
+    requests_by_id = build_tool_call_requests_by_id(messages)
+    from tools.chat_viewer.investigations import nested_messages
+    nested = nested_messages(messages)
+
+    previous_ts = None
+    for index, message in enumerate(messages, start=1):
+        ts = record_timestamps[index - 1] if index - 1 < len(record_timestamps) else None
+        if ts is not None and previous_ts is not None:
+            delay = (ts - previous_ts).total_seconds()
+            if delay > 0:
+                time.sleep(delay)
+        if ts is not None:
+            previous_ts = ts
+
+        if label := message.raw.get("_restore_start"):
+            console.print(Text(f"↳ {label}", style="bold cyan"))
+        print_message(message, index, requests_by_id, full_width=full_width,
+                      investigating=next(nested, False) or message.raw.get("_restored", False))
+        if message.raw.get("_restore_end"):
+            console.print(Text("↳ End restored context", style="cyan"))
+
+    _render_trace_tail(trace)
+
+
 class CenteredOutput:
     """Indent streamed ANSI output without decoding image or color escapes."""
 
@@ -1652,6 +1700,13 @@ def main() -> None:
         parser.print_help()
         return
 
+    record_timestamps = None
+    if args.replay:
+        if trace_file_path is None or not trace_file_path.name.endswith(".jsonl"):
+            parser.error("--replay only supports .jsonl trace files")
+        message_records = [r for r in load_jsonl_records(trace_file_path) if r.get("type") == "message"]
+        record_timestamps = [_parse_record_timestamp(r.get("timestamp")) for r in message_records]
+
     terminal_width = _console.width
     width = min(terminal_width, args.max_width) if args.max_width else terminal_width
     margin = max(0, (terminal_width - width) // 2)
@@ -1662,7 +1717,10 @@ def main() -> None:
         try:
             _source_highlight_session = session
             _source_highlight_colors = load_palette()
-            render_trace_to_console(_console, trace, full_width=True)
+            if args.replay:
+                render_trace_replayed(_console, trace, record_timestamps, full_width=True)
+            else:
+                render_trace_to_console(_console, trace, full_width=True)
         finally:
             _source_highlight_session = previous_session
             _source_highlight_colors = previous_colors
