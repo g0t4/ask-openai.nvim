@@ -936,17 +936,25 @@ def build_tool_panel(
         root.list_key_value_pairs(result_content)
         return root
 
+    # FYI put most specific first, thus custom comes at front of list:
     result_panel = \
-        build_semantic_grep_result(request, result_content) \
+        build_custom_results(request, result_content) \
+        or build_semantic_grep_result(request, result_content) \
         or build_mcp_tool_result(result_content) \
         or build_generic_result()
-        # or build_custom_results(result_content) \
 
     if result_panel and result_panel.children:
         # don't add result if there is no result! including no wrapper around it
         tool_panel.add(ToolResultOutput(result_panel))
 
     return tool_panel
+
+
+def build_custom_results(request: ToolCallRequest, content: Any):
+    if request.func_name == "read_events":
+        # TODO
+        pass
+    return None
 
 
 def build_mcp_tool_result(content: Any):
