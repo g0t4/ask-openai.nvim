@@ -1095,8 +1095,13 @@ class ToolCallRequest:
             # and be forgiving... track the error but don't spam because some consumers might not care
             try:
                 parsed = json.loads(raw)
-                if isinstance(parsed, dict):
-                    self.arguments = parsed
+                self.arguments = parsed
+                #
+                # for now don't both to check value after parsing
+                # but, we could log if it is not a dict
+                # though I would imagine list would be fine too depending on the tool
+                # if not isinstance(parsed, dict):
+                #    ?
             except (json.JSONDecodeError, ValueError) as err:
                 self._decode_error = err
         if self.arguments is None:
