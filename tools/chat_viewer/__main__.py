@@ -1206,7 +1206,7 @@ def _json(data: dict) -> Text | Syntax:
     return _syntax(pretty, "json")
 
 
-def add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: TreeWrapper):
+def _add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: TreeWrapper):
     obj = request.args
     if obj is None:
         return request.add_parse_error(call_tree)
@@ -1308,7 +1308,7 @@ def add_tool_call_request(request: ToolCallRequest, tree: TreeWrapper):
         return _add_apply_patch(request, child)
 
     if request.func_name in ("run_bash", "run_process", "run_command"):
-        return add_run_bash__and_legacy_shell_tools(request, child)
+        return _add_run_bash__and_legacy_shell_tools(request, child)
 
     if request.func_name == "execute_in_current_xonsh":
         return _add_run_xonsh(request, child)
