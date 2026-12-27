@@ -1072,11 +1072,13 @@ class ToolCallRequest:
         # FYI if we had other formats to load from, i.e. yaml, we could add those here too
         #
         # avoid blowing up if something is amiss or the wrong type
+        #
+        # * function/name
         function = request.get("function") if isinstance(request, dict) else None
         function = function if isinstance(function, dict) else {}
-        #
         self.func_name = function.get("name")
-        self.rationale = None
+        #
+        self.rationale : str | None = None
         self._decode_error: Exception | None = None
         #
         self.arguments: dict[str, Any] | None = None
