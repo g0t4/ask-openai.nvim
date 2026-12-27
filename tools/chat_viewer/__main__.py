@@ -935,7 +935,7 @@ def build_tool_panel(
 
     def _build_generic_result():
         root = TreeWrapper.hidden_root()
-        root.list_key_value_pairs(result_content)
+        root.dump_yaml_like(result_content)
         return root
 
     # FYI put most specific first, thus custom comes at front of list:
