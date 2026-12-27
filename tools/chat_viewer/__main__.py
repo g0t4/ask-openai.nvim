@@ -916,8 +916,8 @@ def build_tool_panel(
             f"WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
         )
 
-    parsed_request = ToolCallRequest(raw_request)
-    if not parsed_request.func_name:
+    request = ToolCallRequest(raw_request)
+    if not request.func_name:
         # again, just stop if this is missing
         return tool_panel.add(
             f"[red]WARNING: missing function name for request={raw_request}",
@@ -929,14 +929,14 @@ def build_tool_panel(
             tool_panel.add(Align.right((f"[dim]⏱️  {timing.formatted_duration}[/]")))
 
     # * tool call _REQUEST_
-    add_tool_call_request(parsed_request, tool_panel)
+    add_tool_call_request(request, tool_panel)
 
     ensure_one_blank_line(tool_panel)
 
     # * tool call _RESULT_
     # if a given tool should not use JSON decode then register it here:
     # PRN add more explicit registrations (i.e. run_xonsh? run_bash?)
-    if parsed_request.func_name == "execute_in_current_xonsh":
+    if request.func_name == "execute_in_current_xonsh":
         result_content = msg.content
     else:
         result_content = decode_if_json(msg.content or "")
@@ -947,7 +947,7 @@ def build_tool_panel(
         return root
 
     result_panel = \
-        build_semantic_grep_result(parsed_request.func_name, result_content, raw_request) \
+        build_semantic_grep_result(request.func_name, result_content, raw_request) \
         or build_mcp_tool_result(result_content) \
         or build_generic_result()
 
