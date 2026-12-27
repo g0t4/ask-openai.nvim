@@ -482,7 +482,7 @@ def get_model_name_from_jsonl_messages(records) -> str | None:
     metadata = first['metadata']
     if not metadata:
         return ""
-    response = metadata['response']
+    response = metadata.get('response') or {}
     return response.get('model') or response.get('model_name')
 
 
@@ -534,8 +534,8 @@ def hack_copy_jsonl_record_timings_to_raw_message_like_nvim_harness(record):
     if usage is not None:
         raw_message["usage"] = usage
     elif not any(field in response for field in ("metrics", "timings", "sglext")):
-        rich.print("[yellow]no timing data found in record.metadata, cannot find record's timing[/]")
-        rich.print(record)
+        # rich.print("[yellow]no timing data found in record.metadata, cannot find record's timing[/]")
+        # rich.print(record)
         return raw_message
 
     for field in ("metrics", "timings", "sglext"):
