@@ -1079,22 +1079,22 @@ class ToolCallRequest:
         self.rationale = None
         self._decode_error: Exception | None = None
         #
-        self.args: dict[str, Any] | None = None
+        self.arguments: dict[str, Any] | None = None
         raw = function.get("arguments")
         self.raw_arguments = raw
         if isinstance(raw, dict):
-            self.args = raw
+            self.arguments = raw
         elif isinstance(raw, str):
             try:
                 parsed = json.loads(raw)
                 if isinstance(parsed, dict):
-                    self.args = parsed
+                    self.arguments = parsed
             except (json.JSONDecodeError, ValueError) as err:
                 self._decode_error = err
-        if self.args is None:
+        if self.arguments is None:
             return
         # rationale is displayed separately by add_tool_call_request, so remove it from the args helpers see
-        self.rationale = pop(self.args, "rationale")
+        self.rationale = pop(self.arguments, "rationale")
 
     @property
     def decode_error(self) -> Exception | None:
@@ -1110,7 +1110,7 @@ class ToolCallRequest:
 
 
 def _add_apply_patch(request: ToolCallRequest, child: TreeWrapper):
-    parsed = request.args
+    parsed = request.arguments
     if parsed is None:
         return request.add_parse_error(child)
 
@@ -1225,18 +1225,18 @@ def _json(data: dict) -> Text | Syntax:
 
 
 def _add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: TreeWrapper):
-    if request.args is None:
+    if request.arguments is None:
         return request.add_parse_error(call_tree)
 
-    mode = pop(request.args, "mode")
+    mode = pop(request.arguments, "mode")
     if mode:
         call_tree.add(Text.from_markup(f"[bold]legacy {mode=}[/]"))  # Ok to drop this too
 
     def get_display_command():
         # load all available values so I can look for invalid combinations
-        command_line = pop(request.args, "command_line", None)
-        argv = pop(request.args, "argv", [])
-        command = pop(request.args, "command", None)
+        command_line = pop(request.arguments, "command_line", None)
+        argv = pop(request.arguments, "argv", [])
+        command = pop(request.arguments, "command", None)
 
         if command_line and argv:
             raise ValueError("Ambiguous run_bash - both command_line and argv are set")
@@ -1259,10 +1259,10 @@ def _add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: T
     call_tree.add(_bash(cmds))
 
     # remove fields with special handling
-    stdin_text = pop(request.args, "stdin_text")
+    stdin_text = pop(request.arguments, "stdin_text")
 
     # rest of fields before stdin_text (TODO or show after?)
-    call_tree.list_key_value_pairs(request.args)
+    call_tree.list_key_value_pairs(request.arguments)
 
     # stdin_text as a special nested "file" like block (don't want first line to start after label)
     if stdin_text:
@@ -1276,7 +1276,7 @@ def _add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: T
 
 
 def _add_run_in_neovim(request: ToolCallRequest, tree: TreeWrapper):
-    obj = request.args
+    obj = request.arguments
     if obj is None:
         return request.add_parse_error(tree)
 
@@ -1292,15 +1292,15 @@ def _add_run_in_neovim(request: ToolCallRequest, tree: TreeWrapper):
 
 
 def _add_run_xonsh(request: ToolCallRequest, tree: TreeWrapper):
-    if request.args is None:
+    if request.arguments is None:
         return request.add_parse_error(tree)
 
-    code = pop(request.args, "code")
+    code = pop(request.arguments, "code")
     if not isinstance(code, str):
         return tree.add_error("Missing or invalid code argument", Exception("code must be a string"), request.raw_arguments)
 
     tree.add(_syntax(code, "xonsh"))
-    tree.list_key_value_pairs(request.args)
+    tree.list_key_value_pairs(request.arguments)
 
 
 def format_call_title(title):
