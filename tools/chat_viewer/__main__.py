@@ -765,7 +765,7 @@ def decode_if_json(content):
     return content
 
 
-def build_semantic_grep_result(request: ToolCallRequest, content: Any):
+def _build_semantic_grep_result(request: ToolCallRequest, content: Any):
     if request.func_name != "semantic_grep":
         return None
 
@@ -931,7 +931,7 @@ def build_tool_panel(
     else:
         result_content = decode_if_json(msg.content or "")
 
-    def build_generic_result():
+    def _build_generic_result():
         root = TreeWrapper.hidden_root()
         root.list_key_value_pairs(result_content)
         return root
@@ -939,10 +939,10 @@ def build_tool_panel(
     # FYI put most specific first, thus custom comes at front of list:
     # and also FTR you could throw or return a result type to signal not to try subsequent handlers
     result_panel = \
-        _build_results_for_read_events(request, result_content) \
-        or build_semantic_grep_result(request, result_content) \
-        or build_mcp_tool_result(result_content) \
-        or build_generic_result()
+        _build_read_events_result(request, result_content) \
+        or _build_semantic_grep_result(request, result_content) \
+        or _build_mcp_tool_result(result_content) \
+        or _build_generic_result()
 
     if result_panel and result_panel.children:
         # don't add result if there is no result! including no wrapper around it
@@ -951,14 +951,14 @@ def build_tool_panel(
     return tool_panel
 
 
-def _build_results_for_read_events(request: ToolCallRequest, content: Any):
+def _build_read_events_result(request: ToolCallRequest, content: Any):
     if request.func_name != "read_events":
         return None
     # TODO
     pass
 
 
-def build_mcp_tool_result(content: Any):
+def _build_mcp_tool_result(content: Any):
     root = TreeWrapper.hidden_root()
     is_flattened_string = isinstance(content, str)
     if is_flattened_string:
