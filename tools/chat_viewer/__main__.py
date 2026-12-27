@@ -1086,7 +1086,7 @@ class ToolCallRequest:
         self.raw_arguments = raw
         #
         # * parsed arguments
-        self.arguments: dict[str, Any] | None = None
+        self.arguments: dict[str, Any] | None = None # PRN add other types? (list/number/boolean?)
         if isinstance(raw, dict):
             # again, be forgiving if raw is not expected string value
             self.arguments = raw
@@ -1110,7 +1110,10 @@ class ToolCallRequest:
         if self.arguments is None:
             return
         # rationale is displayed separately by add_tool_call_request, so remove it from the args helpers see
-        self.rationale = pop(self.arguments, "rationale")
+        if isinstance(self.arguments, dict):
+            self.rationale = pop(self.arguments, "rationale")
+        # PRN if there are other common fields for rationale, include them here
+        #   might also be helpful to have the ability for tool calls to override how this is parsed out and not be universal across tools...
 
     @property
     def decode_error(self) -> Exception | None:
