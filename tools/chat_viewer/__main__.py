@@ -440,7 +440,7 @@ def _pretty_no_truncate(text: Any):
     )
 
 
-def yank(mapping, key: str, default=None):
+def pop(mapping, key: str, default=None):
     value = mapping.get(key, default)
     if key in mapping:
         del mapping[key]
@@ -975,8 +975,8 @@ def build_mcp_tool_result(content: Any):
         return None
 
     for item in content:
-        item_type = yank(item, "type")
-        name = yank(item, "name")
+        item_type = pop(item, "type")
+        name = pop(item, "name")
 
         if item_type == "image_url":
             _add_mcp_image_item(root, item)
@@ -985,7 +985,7 @@ def build_mcp_tool_result(content: Any):
         if name:
             root.add(f"[white]{name}:[/]")
         elif item_type == "text":
-            item_text = yank(item, "text")
+            item_text = pop(item, "text")
             item_text = insert_newlines(item_text)
             # recognizing markup on tool output is a disaster! that output is never intended for rich printing!
             # you could add tool specific detection or output guessing for syntax highlighting but not worth it for now
@@ -1046,7 +1046,7 @@ def _add_mcp_image_item(root: TreeWrapper, item: dict[str, Any]) -> None:
     outside the terminal, and (when running under iTerm.app) it is also
     embedded inline via the iTerm2 image protocol.
     """
-    image_url = yank(item, "image_url")
+    image_url = pop(item, "image_url")
     if image_url is None:
         rich.print("image_url is missing")
         return
@@ -1078,7 +1078,7 @@ class ToolCallRequest:
             self._decode_error = err
         self.args = args
         # rationale is displayed separately by add_tool_call_request, so remove it from the args helpers see
-        self.rationale = yank(args, "rationale") if args is not None else None
+        self.rationale = pop(args, "rationale") if args is not None else None
 
     @property
     def decode_error(self) -> Exception | None:
@@ -1211,15 +1211,15 @@ def _add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: T
     if obj is None:
         return request.add_parse_error(call_tree)
 
-    mode = yank(obj, "mode")
+    mode = pop(obj, "mode")
     if mode:
         call_tree.add(Text.from_markup(f"[bold]legacy {mode=}[/]"))  # Ok to drop this too
 
     def get_display_command():
         # load all available values so I can look for invalid combinations
-        command_line = yank(obj, "command_line", None)
-        argv = yank(obj, "argv", [])
-        command = yank(obj, "command", None)
+        command_line = pop(obj, "command_line", None)
+        argv = pop(obj, "argv", [])
+        command = pop(obj, "command", None)
 
         if command_line and argv:
             raise ValueError("Ambiguous run_bash - both command_line and argv are set")
@@ -1242,7 +1242,7 @@ def _add_run_bash__and_legacy_shell_tools(request: ToolCallRequest, call_tree: T
     call_tree.add(_bash(cmds))
 
     # remove fields with special handling
-    stdin_text = yank(obj, "stdin_text")
+    stdin_text = pop(obj, "stdin_text")
 
     # rest of fields before stdin_text (TODO or show after?)
     call_tree.list_key_value_pairs(obj)
@@ -1278,7 +1278,7 @@ def _add_run_xonsh(request: ToolCallRequest, tree: TreeWrapper):
     if request.args is None:
         return request.add_parse_error(tree)
 
-    code = yank(request.args, "code")
+    code = pop(request.args, "code")
     if not isinstance(code, str):
         return tree.add_error("Missing or invalid code argument", Exception("code must be a string"), request.arguments)
 
