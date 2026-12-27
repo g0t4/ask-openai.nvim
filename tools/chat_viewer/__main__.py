@@ -1277,6 +1277,8 @@ def add_tool_call_request(request: ToolCallRequest, tree: TreeWrapper):
     # * common tool arguments
     if request.rationale:
         tree.add(request.rationale)
+        tree.blank_line()
+
     child = tree.add(format_call_title(request.func_name))
 
     if request.func_name == "apply_patch":
