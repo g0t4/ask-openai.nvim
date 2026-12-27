@@ -908,19 +908,19 @@ def build_tool_panel(
     tool_panel = TreeWrapper.hidden_root()
 
     # * resolve tool call request so we show it with result and can have tool specific presentation
-    request = get_tool_call_request(msg, requests_by_id)
-    if request is None:
+    raw_request = get_tool_call_request(msg, requests_by_id)
+    if raw_request is None:
         # always should have the request, so abort if not so I can fix that
         # you could dump results to aid troubleshooting but don't b/c then its tempting to format it special
         return tool_panel.add(
             f"WARNING: no tool call request found for tool result tool_call_id={msg.tool_call_id!r}",
         )
 
-    parsed_request = ToolCallRequest(request)
+    parsed_request = ToolCallRequest(raw_request)
     if not parsed_request.func_name:
         # again, just stop if this is missing
         return tool_panel.add(
-            f"[red]WARNING: missing function name for request={request}",
+            f"[red]WARNING: missing function name for request={raw_request}",
         )
 
     if args.show_all:
@@ -947,7 +947,7 @@ def build_tool_panel(
         return root
 
     result_panel = \
-        build_semantic_grep_result(parsed_request.func_name, result_content, request) \
+        build_semantic_grep_result(parsed_request.func_name, result_content, raw_request) \
         or build_mcp_tool_result(result_content) \
         or build_generic_result()
 
