@@ -920,7 +920,7 @@ def build_tool_panel(
     if not request.func_name:
         # again, just stop if this is missing
         return tool_panel.add(
-            f"[red]WARNING: missing function name for request={raw_request}",
+            f"[red]WARNING: missing function name for raw_request={raw_request}",
         )
 
     if args.show_all:
