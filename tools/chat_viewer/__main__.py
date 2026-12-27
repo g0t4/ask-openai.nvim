@@ -765,8 +765,8 @@ def decode_if_json(content):
     return content
 
 
-def build_semantic_grep_result(func_name: str, content: Any, request: dict[str, Any] | None = None):
-    if func_name != "semantic_grep":
+def build_semantic_grep_result(request: ToolCallRequest, content: Any):
+    if request.func_name != "semantic_grep":
         return None
 
     """Dispatch a semantic_grep result to the builder matching its content format.
@@ -783,7 +783,7 @@ def build_semantic_grep_result(func_name: str, content: Any, request: dict[str, 
             f"[bold white on red]Unsupported semantic_grep content type, should be str or dict, but was {type(content)}[/]",
         )
 
-    query = _extract_semantic_grep_query(request)
+    query = _extract_semantic_grep_query(request.raw_request)
     if query:
         root.add_with_markup(f"🔎 [bold]query:[/] {query}")
         root.blank_line()
@@ -937,9 +937,10 @@ def build_tool_panel(
         return root
 
     result_panel = \
-        build_semantic_grep_result(request.func_name, result_content, raw_request) \
+        build_semantic_grep_result(request, result_content) \
         or build_mcp_tool_result(result_content) \
         or build_generic_result()
+        # or build_custom_results(result_content) \
 
     if result_panel and result_panel.children:
         # don't add result if there is no result! including no wrapper around it
