@@ -1067,13 +1067,13 @@ class ToolCallRequest:
     arguments are extracted here so callers don't have to dig into the dict.
     """
 
-    def __init__(self, request: dict[str, Any] | None):
+    def __init__(self, raw_request: dict[str, Any] | None):
         # FYI if we had other formats to load from, i.e. yaml, we could add those here too
         #
         # avoid blowing up if something is amiss or the wrong type
         #
         # * function/name
-        function = request.get("function") if isinstance(request, dict) else None
+        function = raw_request.get("function") if isinstance(raw_request, dict) else None
         function = function if isinstance(function, dict) else {}
         self.func_name = function.get("name")
         #
