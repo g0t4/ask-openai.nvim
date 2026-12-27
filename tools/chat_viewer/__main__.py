@@ -1102,6 +1102,9 @@ class ToolCallRequest:
                 # though I would imagine list would be fine too depending on the tool
                 # if not isinstance(parsed, dict):
                 #    ?
+                # also could be a number => allow for now
+                # PRN add tests if I need to ensure this is allowed
+                # FYI IIRC there was a case where parsing the args (or maybe was result) as JSON was an issue... if you find it, document and test it
             except (json.JSONDecodeError, ValueError) as err:
                 self._decode_error = err
         if self.arguments is None:
